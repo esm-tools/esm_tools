@@ -590,7 +590,11 @@ def add_vcs_info(config):
     # this may at least be a good start:
     esm_tools_repo = config.get("general", {}).get("esm_configs_dir")
     if esm_tools_repo is not None:
-        vcs_versions["esm_tools"] = helpers.get_all_git_info(f"{esm_tools_repo}/../")
+        esm_tools_repo = f"{esm_tools_repo}/../"
+        if helpers.is_git_repo(esm_tools_repo):
+            vcs_versions["esm_tools"] = helpers.get_all_git_info(esm_tools_repo)
+        else:  # installed as a package, not from a git checkout
+            vcs_versions["esm_tools"] = "Not a git-controlled model!"
     else:
         # FIXME(PG): This should absolutely never happen. The error message could use a better wording though...
         user_error(

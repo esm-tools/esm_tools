@@ -150,11 +150,11 @@ def compile_model(config):
     return config
 
 
-def snaphot_model_dir(config):
+def snapshot_model_dir(config):
+    """Snapshot each model's source if ``general.snapshot_model_src_dirs`` is set."""
     if not config["general"].get("snapshot_model_src_dirs", False):
         return config
-    config = snapshot_model_sources(config)
-    return
+    return snapshot_model_sources(config)
 
 
 def all_files_to_copy_append(

@@ -573,6 +573,7 @@ def add_vcs_info(config):
     vcs_versions = {}
     all_models = config.get("general", {}).get("models", [])
     for model in all_models:
+        model = str(model)  # plain str: config values carry provenance
         logger.debug(f"Locating {model}")
         try:
             model_dir = config[model]["model_dir"]
@@ -595,13 +596,14 @@ def add_vcs_info(config):
         user_error(
             "esm_tools doesn't know where it's own install location is. Something is very seriously wrong."
         )
+    # safe_dump: the files are read back with safe_load in the next segment
     with open(exp_vcs_info_file, "w") as f:
-        yaml.dump(vcs_versions, f)
+        yaml.safe_dump(vcs_versions, f)
 
     if not os.path.isfile(initial_vcs_info_file):
         os.makedirs(os.path.dirname(initial_vcs_info_file), exist_ok=True)
         with open(initial_vcs_info_file, "w") as f:
-            yaml.dump(vcs_versions, f)
+            yaml.safe_dump(vcs_versions, f)
 
     config["general"]["vcs_info"] = vcs_versions
     return config

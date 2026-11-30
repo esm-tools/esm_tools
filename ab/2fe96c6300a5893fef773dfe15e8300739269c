@@ -1,0 +1,20 @@
+src/esm_catalog/scan/sourcing.py
+  s_0bf6f0341ed436::t_66eb0945ad191d 375-377
+  s_0bf6f0341ed436::t_97cc83981cae2e 413-414
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ab2fe96c6300a5893fef773dfe15e8300739269c",
+  "prompts": {},
+  "sessions": {
+    "s_0bf6f0341ed436": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf2da7f8-9cf7-4ad7-843a-6e1dc42ecf0b",
+        "model": "claude-sonnet-5"
+      },
+      "human_author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

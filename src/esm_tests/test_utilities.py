@@ -370,6 +370,38 @@ def get_rel_paths_compare_files(info, cfile, v, this_test_dir):
         for f in ldir:
             # Take the first run directory
             if "run_" in f:
+                # ``.run``: take all the ``.run`` files of the first run (compute and
+                # subjobs, e.g. ``<expid>_Tripy_Fesom_<date>.run``). Taking only the
+                # first one after sorting would pick a subjob over ``_compute_``
+                # whenever its name sorts first (uppercase letters sort before
+                # lowercase). Search both ``run_<date>/scripts`` and the general
+                # ``scripts`` dir: they can hold different ``.run`` files (e.g. the
+                # subjob ``.run`` only in the first, the compute one only in the
+                # second). The run-dir copy wins if a file is in both
+                if cfile == ".run":
+                    date = f.split("run_")[-1]
+                    first_run_files = {}
+                    for cf_path in [
+                        f"{this_test_dir}/{f}/{ctype}/",
+                        f"{this_test_dir}/{ctype}/",
+                    ]:
+                        cfiles = sorted(
+                            glob.glob(
+                                f"{user_info['test_dir']}/{cf_path}/*_{date}.run"
+                            )
+                        )
+                        for cf in cfiles:
+                            name = os.path.basename(cf)
+                            if (
+                                name not in first_run_files
+                                and os.path.isfile(cf)
+                                and not os.path.islink(cf)
+                            ):
+                                first_run_files[name] = f"{cf_path}/{name}"
+                    if first_run_files:
+                        for name in sorted(first_run_files):
+                            subpaths.append(first_run_files[name])
+                        break
                 cf_path = f"{this_test_dir}/{f}/{ctype}/"
                 cfiles = glob.glob(f"{user_info['test_dir']}/{cf_path}/*{cfile}*")
                 # If not found, try in the general directory
@@ -381,24 +413,6 @@ def get_rel_paths_compare_files(info, cfile, v, this_test_dir):
                 num = 0
                 if len(cfiles) == 0:
                     break
-                # ``.run``: take all the ``.run`` files of the first run (compute and
-                # subjobs, e.g. ``<expid>_Tripy_Fesom_<date>.run``). Taking only the
-                # first one after sorting would pick a subjob over ``_compute_``
-                # whenever its name sorts first (uppercase letters sort before
-                # lowercase)
-                if cfile == ".run":
-                    date = f.split("run_")[-1]
-                    first_run_files = [
-                        cf
-                        for cf in cfiles
-                        if os.path.basename(cf).endswith(f"_{date}.run")
-                        and os.path.isfile(cf)
-                        and not os.path.islink(cf)
-                    ]
-                    if first_run_files:
-                        for cf in first_run_files:
-                            subpaths.append(f"{cf_path}/{os.path.basename(cf)}")
-                        break
                 if os.path.islink(
                     f"{user_info['test_dir']}/{cf_path}/{cfiles[num].split('/')[-1]}"
                 ):

@@ -149,6 +149,22 @@ def prepare_environment(config):
             "HD_UPDATE_TMPDIR": config["echam"].get("river_routing_tmpdir", ""),
             "HD_UPDATE_BASE_OROGRAPHY": config["echam"].get("river_routing_base_orography", ""),
             "river_routing_min_change": config["echam"].get("river_routing_min_change", 50),
+            # sea level from all ice domains for the PISM domains
+            # (sealevel/coupling_ice2sealevel.functions): none | global_mean | selen.
+            # The runscript's awiesm: section is folded into general.
+            "SEA_LEVEL_COUPLING": str(config["general"].get("sea_level_coupling", "none")),
+            # selen: build (sle.exe, sha.exe, DATA/), Green's functions for the
+            # interval, and the run (utils/sea_level_selen.py)
+            "SEA_LEVEL_SELEN_DIR": config["general"].get(
+                "sea_level_selen_dir", "/work/ab0246/a270124/software/selen"),
+            "SEA_LEVEL_SELEN_GF_DIR": config["general"].get("sea_level_selen_gf_dir", ""),
+            "SEA_LEVEL_SELEN_INTERVAL": config["general"].get("sea_level_selen_interval", 100),
+            "SEA_LEVEL_SELEN_RES": config["general"].get("sea_level_selen_resolution", 44),
+            "SEA_LEVEL_SELEN_LMAX": config["general"].get("sea_level_selen_lmax", 128),
+            "SEA_LEVEL_SELEN_NV": config["general"].get("sea_level_selen_layers", 5),
+            "SEA_LEVEL_SELEN_IROT": config["general"].get("sea_level_selen_rotation", 2),
+            "SEA_LEVEL_SELEN_ITERATIONS": str(config["general"].get("sea_level_selen_iterations", "2,2")),
+            "SEA_LEVEL_SELEN_THREADS": config["general"].get("sea_level_selen_threads", 16),
             "ECHAM_ALBEDO_ON_GLACIERS": config["echam"].get("albedo_on_glaciers", 0.7),
             "ECHAM_GLACIAL_THRESHOLD": config["echam"].get("glacial_threshold", 0.5),
             "paleo_time": config["echam"].get("paleo_time", "pi"),

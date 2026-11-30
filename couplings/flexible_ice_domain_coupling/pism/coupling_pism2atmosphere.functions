@@ -194,10 +194,7 @@ function pism_atmosphere_get_newest_output {
             echo "                 -   selecting summer values only! Month=$month_to_select "
             echo "                 -   ifile = ${OUTPUT_DIR_pism}/latest_ex_file_pism.CHUNK.nc; ofile = ${ICE_COUPLE_DIR}/${EXP_ID}_pism_extra_summer_${YR0_pism}-${END_YEAR_pism}.nc "
             
-       
-            if [[ "x${SEA_LEVEL_FORCING}" != "x0" ]]; then
-                cdo -s -chname,sea_level_rise_potential,delta_SL -mulc,-1 -subc,${SEA_LEVEL_FORCING} -timmean -selname,sea_level_rise_potential ${OUTPUT_DIR_pism}/${EXP_ID}_${EXE_pism}_ts_${YR0_pism}${M0_pism}${D0_pism}-${END_YEAR_pism}${END_MONTH_pism}${END_DAY_pism}.nc ${ICE_COUPLE_DIR}/latest_global_mean_sea_level_forcing.nc
-            fi
+
 
             # Select mask either by minimum ice thickness over year (MIN_MON_SELECT==1) or by summer value (Jun for NH, Dec for SH)
             if [[ "x${MIN_MON_SELECT}" == "x1" ]]; then
@@ -318,6 +315,10 @@ function pism_atmosphere_assemble_final_file {
         # (update_orography_check_against_ice); ECHAM itself gets the change.
         pism_atmosphere_write_surface
 
+        # Ice volume above flotation at the start and the end of the chunk,
+        # for the sea level of all domains (sealevel/coupling_sealevel.functions)
+        sea_level_write_vaf
+
         # Where this domain may hold ice: its footprint for ECHAM's glaciers,
         # sub-grid orography and albedo (set_glacial_mask_to_echam_grid). Cells
         # the prescribed front retreat keeps ice-free stay outside, so their
@@ -336,9 +337,9 @@ function pism_atmosphere_assemble_final_file {
         # check against FESOM's cavities (ice2fesom_check_cavity_geometry).
         # PISM's own mask (3 = floating) of the chunk's last output step, so
         # that PISM's sea level (forcing) is respected. Without it: thicker
-        # than 1 m and afloat at sea level 0,
-        # topg + thk * rho_ice / rho_sea_water < 0, with a note.
-        typeset _fl_ri _fl_rw _fl_chunk _fl_n
+        # than 1 m and afloat at PISM's sea level (0 if the restart has none),
+        # topg + thk * rho_ice / rho_sea_water < sl, with a note.
+        typeset _fl_ri _fl_rw _fl_chunk _fl_n _fl_sl
         _fl_chunk=${OUTPUT_DIR_pism}/latest_ex_file_pism.CHUNK.nc
         echo "                  -   floating ice of the domain -> ice_floating.nc"
         if [ -f ${_fl_chunk} ] && ncdump -h ${_fl_chunk} 2>/dev/null | grep -q "[[:space:]]mask("; then
@@ -351,9 +352,10 @@ function pism_atmosphere_assemble_final_file {
                         | sed -n 's/^[[:space:]]*pism_config:\(constants\.ice\.density\|ice_density\) = \([0-9.eE+-]*\).*/\2/p' | head -1)
                 _fl_rw=$(ncdump -h ${last_year_in_chunk_restart} 2>/dev/null \
                         | sed -n 's/^[[:space:]]*pism_config:\(constants\.sea_water\.density\|sea_water_density\) = \([0-9.eE+-]*\).*/\2/p' | head -1)
-                echo "                  !   no PISM mask in ${_fl_chunk}: floating ice from thk/topg at sea level 0"
-                cdo -s -O -expr,"floating=(thk>1)*((topg+thk*${_fl_ri:-910}/${_fl_rw:-1028})<0)" \
-                        -selname,thk,topg ${last_year_in_chunk_restart} ${ICE_COUPLE_DIR}/ice_floating.nc \
+                _fl_sl=$(pism_sea_level_varname ${last_year_in_chunk_restart})
+                echo "                  !   no PISM mask in ${_fl_chunk}: floating ice from thk/topg at sea level ${_fl_sl:-0}"
+                cdo -s -O -expr,"floating=(thk>1)*((topg+thk*${_fl_ri:-910}/${_fl_rw:-1028})<${_fl_sl:-0})" \
+                        -selname,thk,topg${_fl_sl:+,${_fl_sl}} ${last_year_in_chunk_restart} ${ICE_COUPLE_DIR}/ice_floating.nc \
                         2>> ${ICE_COUPLE_DIR}/cdo_stderr_pism2atm
         fi
         if [ ! -s ${ICE_COUPLE_DIR}/ice_floating.nc ]; then
@@ -449,9 +451,10 @@ pism_atmosphere_write_surface() {
         typeset _ws_expr _ws_f=${ICE_COUPLE_DIR}/ice_surface.nc
         echo "                  -   ice sheet surface and thickness -> ice_surface.nc"
         rm -f ${_ws_f}
-        _ws_expr=$(pism_surface_elevation_expr)
+        _ws_expr=$(pism_surface_elevation_expr ${last_year_in_chunk_restart})
         _ws_expr="surface=${_ws_expr#*=};thk=thk;"
-        if cdo -s -O -expr,"${_ws_expr}" -selname,thk,topg ${last_year_in_chunk_restart} \
+        if cdo -s -O -expr,"${_ws_expr}" -selname,thk,topg$(pism_sea_level_varname ${last_year_in_chunk_restart} ,) \
+                        ${last_year_in_chunk_restart} \
                         ${_ws_f}.tmp 2>> ${ICE_COUPLE_DIR}/cdo_stderr_pism2atm \
            && ncwa -O -a time ${_ws_f}.tmp ${_ws_f} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_pism2atm; then
                 ncatted -O -h -a units,surface,o,c,"m" -a units,thk,o,c,"m" \
@@ -470,10 +473,13 @@ pism_atmosphere_write_surface() {
 ## height the atmosphere sees, named ${OROG_VARNAME_pism}.
 ##
 ##   physical (default) -- height of the actual surface above sea level:
-##       grounded ice and bare land:  topg + thk
+##       grounded ice and bare land:  topg + thk - sl
 ##       floating ice:                freeboard  thk * (1 - rho_ice/rho_seawater)
 ##       open ocean:                  0
-##     which is max(topg + thk, freeboard) for sea level 0 (PISM's default).
+##     which is max(topg + thk - sl, freeboard). sl is PISM's
+##     effective_sea_level_elevation when FILE (the optional argument) has
+##     it, else 0 (PISM's default). With sea_level_coupling the height is
+##     taken above the sea level PISM ran with; ECHAM's coastlines stay.
 ##   thk_plus_topg (legacy) -- topg + thk everywhere. Over open ocean that is
 ##     the bed depth (down to several km below sea level) and over floating ice
 ##     it is far too low, so every retreat onto a marine bed pushed ECHAM's
@@ -486,17 +492,31 @@ pism_surface_elevation_expr() {
         if [ "x${orog_surface_definition:-physical}" == "xthk_plus_topg" ]; then
                 echo "${OROG_VARNAME_pism}=thk+topg"
         else
-                typeset _fb
+                typeset _fb _se_sl
                 _fb=$(awk -v ri=${RHO_ICE_pism:-910} -v rw=${RHO_SEAWATER_pism:-1028} \
                         'BEGIN { printf "%.8f", 1 - ri/rw }')
-                echo "${OROG_VARNAME_pism}=((topg+thk) > (thk*${_fb})) ? (topg+thk) : (thk*${_fb})"
+                _se_sl=$(pism_sea_level_varname "$1" -)
+                echo "${OROG_VARNAME_pism}=((topg+thk${_se_sl}) > (thk*${_fb})) ? (topg+thk${_se_sl}) : (thk*${_fb})"
+        fi
+}
+
+## @fn pism_sea_level_varname()
+## Call: pism_sea_level_varname FILE PREFIX
+## Prints PREFIX followed by the name of PISM's sea level field if FILE has
+## one (effective_sea_level_elevation, written by PISM 1.2), else nothing.
+pism_sea_level_varname() {
+        if [ -n "$1" ] && [ -f "$1" ] \
+           && ncdump -h "$1" 2>/dev/null | grep -q "[[:space:]]effective_sea_level_elevation("; then
+                echo "$2effective_sea_level_elevation"
         fi
 }
 
 function generate_orography_anomaly_over_pism_run {
         echo ""; echo "                 *   calculating surface height change over the last pism chunk"
         ifile1=${last_year_in_chunk_restart}
-        _orog_expr=$(pism_surface_elevation_expr)
+        # each file with its own sea level (pism_surface_elevation_expr)
+        _orog_expr=$(pism_surface_elevation_expr ${ifile1})
+        _orog_expr2=$(pism_surface_elevation_expr ${first_year_in_chunk_input})
         echo "                 -   surface height (${orog_surface_definition:-physical}): ${_orog_expr}"
 
         # LA: as before use difference between PISM input and PISM restart for orography change 
@@ -507,7 +527,7 @@ function generate_orography_anomaly_over_pism_run {
                     -chname,${OROG_VARNAME_pism},${OROG_ANOM_VARNAME_pism} \
                     -expr,"${_orog_expr}" \
                     $ifile1 \
-                    -expr,"${_orog_expr}" \
+                    -expr,"${_orog_expr2}" \
                     $ifile2 \
                     $ofile 2>> ${ICE_COUPLE_DIR}/cdo_stderr_pism2atm
         elif [ "x${ORO_ABSOLUTE}" == "x1" ]; then
@@ -537,7 +557,7 @@ function generate_orography_anomaly_over_pism_run {
                     -chname,${OROG_VARNAME_pism},${OROG_ANOM_VARNAME_pism} \
                     -expr,"${_orog_expr}" \
                     $ifile1 \
-                    -expr,"${_orog_expr}" \
+                    -expr,"${_orog_expr2}" \
                     $ifile2 \
                     $ofile 2>> ${ICE_COUPLE_DIR}/cdo_stderr_pism2atm
            echo " * continue with only ice thk diff approach"
@@ -547,7 +567,7 @@ function generate_orography_anomaly_over_pism_run {
 
         ncks -O -x -v GEOSP $ofile tmp.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_pism2atm
         mv tmp.nc $ofile
-        unset _orog_expr
+        unset _orog_expr _orog_expr2
 }
 
 ## @fn generate_iceberg_discharge()

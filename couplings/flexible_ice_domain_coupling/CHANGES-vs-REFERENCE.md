@@ -541,6 +541,24 @@ you compare against `feat/pism_coupling_clean_up_and_merge` as it stands.
     `utils/hd_fold_restart.py`; `latest_hdpara.nc` is invalidated with the other
     `latest_*` links. RUNNING.md §3b. The option is not called `hd_update`:
     esm_parser takes every key ending in "date" for a date.
+23. **The sea level follows all coupled ice sheets** (`sea_level_coupling`, new,
+    default `none`, in the AWI-ESM runscript's `general` and in each domain).
+    `global_mean`: `ice2echam` sums the change of the ice volume above
+    flotation of every domain (PISM's `sea_level_rise_potential`) into one
+    barystatic sea level change, and every PISM domain reads it through
+    `-sea_level constant,delta_sl` (staged by the `pism`, `pism_nh`, `pism_sh`
+    component configs). This replaces `sea_level_forcing`, whose file counted
+    only the domain's own ice, was written only with monthly extra output, and
+    reached PISM nowhere (`SEA_LEVEL_FORCING` was not even exported to the
+    couple_out that wrote it); the key now only gives a warning. The surface
+    height for ECHAM and the floating-ice fallback use PISM's
+    `effective_sea_level_elevation` instead of 0. `selen`: in addition, every
+    `sea_level_selen_interval` years SELEN4 solves the sea level equation for
+    the load of all domains (ice above flotation since the start), and each
+    domain reads the sea surface change on its grid through
+    `-sea_level constant,delta_sl_2d`. New:
+    `sealevel/coupling_sealevel.functions`, `utils/sea_level_barystatic.py`,
+    `utils/sea_level_selen.py`. RUNNING.md §4a.
 
 ---
 

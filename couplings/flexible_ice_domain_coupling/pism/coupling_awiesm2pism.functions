@@ -12,11 +12,16 @@ awiesm2pism() {
     . ${FUNCTION_PATH}/coupling_ocean2pism.functions
     . ${FUNCTION_PATH}/../general/pism_helpers.functions
     . ${FUNCTION_PATH}/../general/general_lists.functions
+    . ${FUNCTION_PATH}/../sealevel/coupling_sealevel.functions
 
     # One component, one domain. ICE_DOMAIN comes from env_ice.py; fall back to
     # the flat layout so that a legacy single domain setup keeps working.
     ice_domain_select "${ICE_DOMAIN:-.}"
     echo " *** couple_in for ice domain '${ICE_DOMAIN}' -> ${ICE_COUPLE_DIR}"
+
+    # The sea level PISM reads (sea_level_coupling): started before the first
+    # coupling, checked to be up to date afterwards.
+    sea_level_prepare_pism
 
     # Stage the *global* exchange files produced by the atmosphere and the
     # ocean into this domain's directory. Every domain then works on its own

@@ -1,0 +1,295 @@
+#!/usr/bin/ksh
+#
+# coupling_sealevel.functions -- sea level from all coupled ice sheets
+#
+# PISM runs at sea level 0 unless told otherwise, and each ice sheet only
+# knows about itself. With sea_level_coupling the sea level PISM sees follows
+# the ice of every coupled domain (RUNNING.md section 4a):
+#
+#   global_mean  stage 1: the barystatic change, one number for the whole
+#                ocean, -sum(Delta V_af) * rho_ice / rho_fresh_water / A_ocean
+#                (PISM's sea_level_rise_potential, summed over the domains,
+#                against the start of the coupled run)
+#   selen        stage 2: the sea surface change on each PISM grid from SELEN
+#                (gravitation, deformation, rotation); see
+#                coupling_sealevel_selen.functions
+#
+# Who does what
+#   ice side, couple_out  (pism2atmosphere)  sea_level_write_vaf
+#       V_af at the start and the end of the chunk -> ice_sea_level.dat, and
+#       once sea_level_reference.dat. Always, also with sea_level_coupling
+#       none: cheap, and it lets the AWI-ESM side start the sea level later.
+#   AWI-ESM side, couple_in (ice2echam)      ice2sealevel_check_options,
+#                                            ice2sealevel_update
+#       the sum over all domains, after every domain has delivered, appended
+#       to each domain's sea_level_history.dat and written to its
+#       latest_sea_level_forcing.nc.
+#   ice side, couple_in   (awiesm2pism)      sea_level_prepare_pism
+#       first chunk: delta_SL = 0 at the time of the PISM input; later chunks:
+#       the history must reach the input's time, else stop (58).
+#   PISM                  component config, sea_level_coupling:
+#       -sea_level constant,delta_sl -ocean_delta_sl_file latest_sea_level_forcing.nc
+#
+# Exit codes: 56 options, 57 computation failed, 58 PISM would start on an
+# old sea level.
+#
+# Functions use unique variable prefixes: the coupling scripts run in bash
+# and ksh, and ksh93 POSIX functions have no local variables.
+
+SEA_LEVEL_HISTORY_NAME=sea_level_history.dat
+SEA_LEVEL_FORCING_NAME=latest_sea_level_forcing.nc
+SEA_LEVEL_DIR_NAME=sealevel
+
+## @fn sea_level_python()
+## Call: sea_level_python SUBCOMMAND ARGS...
+## utils/sea_level_barystatic.py with the module python3.
+sea_level_python() {
+        ( module load python3 >/dev/null 2>&1
+          python3 ${FUNCTION_PATH}/../utils/sea_level_barystatic.py "$@" )
+}
+
+## ---------------------------------------------------------------------------
+## ice side
+## ---------------------------------------------------------------------------
+
+## @fn sea_level_check_mode()
+## Call: sea_level_check_mode VALUE   (returns 0 if valid)
+sea_level_check_mode() {
+        case "x$1" in
+                "xnone"|"xglobal_mean"|"xselen") return 0 ;;
+        esac
+        return 1
+}
+
+## @fn sea_level_prepare_pism()
+## ICE SIDE, couple_in, one domain selected. Writes the marker the AWI-ESM
+## side checks, starts the history before the first coupling and refuses to
+## run PISM on a sea level the AWI-ESM side did not update.
+sea_level_prepare_pism() {
+        typeset _sp_mode=${SEA_LEVEL_COUPLING:-none} _sp_in=${INPUT_FILE_pism}
+        typeset _sp_hist=${ICE_COUPLE_DIR}/${SEA_LEVEL_HISTORY_NAME} _sp_msg _sp_rc
+        if [ "x${SEA_LEVEL_FORCING:-0}" != "x0" ]; then
+                echo "                !   ${ICE_DOMAIN}: sea_level_forcing (${SEA_LEVEL_FORCING}) is not used any more."
+                echo "                    Its file never reached PISM. Use sea_level_coupling: global_mean in this"
+                echo "                    domain and in the AWI-ESM runscript (RUNNING.md 4a)."
+        fi
+        if ! sea_level_check_mode "${_sp_mode}"; then
+                echo " !!! ${ICE_DOMAIN}: sea_level_coupling must be none, global_mean or selen, not >>${_sp_mode}<<"
+                echo " S T O P  56"
+                exit 56
+        fi
+        # the AWI-ESM side reads this to check that it computes what PISM reads
+        echo "${_sp_mode}" > ${ICE_COUPLE_DIR}/sea_level_coupling.mode
+        [ "x${_sp_mode}" == "xnone" ] && return 0
+
+        echo "                *   sea level for PISM (${_sp_mode}, ${ICE_DOMAIN})"
+        if [ ! -f "${_sp_in}" ]; then
+                echo " !!! PISM input ${_sp_in} not found: cannot place the sea level in time"
+                echo " S T O P  58"
+                exit 58
+        fi
+        if [ ! -s ${_sp_hist} ]; then
+                # first coupling of this domain: sea level 0 at the start
+                _sp_msg=$(sea_level_python init ${_sp_in} ${_sp_hist} ${ICE_COUPLE_DIR}/${SEA_LEVEL_FORCING_NAME} 2>&1)
+                _sp_rc=$?
+                echo "${_sp_msg}" | sed 's/^/                -   /'
+                if [ ${_sp_rc} -ne 0 ]; then
+                        echo " !!! could not start ${_sp_hist}"
+                        echo " S T O P  57"
+                        exit 57
+                fi
+        fi
+        _sp_msg=$(sea_level_python check ${_sp_in} ${_sp_hist} 2>&1)
+        _sp_rc=$?
+        echo "${_sp_msg}" | sed 's/^/                -   /'
+        if [ ${_sp_rc} -ne 0 ]; then
+                echo " !!! ${ICE_DOMAIN}: PISM would start on an old sea level."
+                echo " !!! Set sea_level_coupling (${_sp_mode}) in the AWI-ESM runscript too, or remove"
+                echo " !!! ${_sp_hist} to start again from 0."
+                echo " S T O P  58"
+                exit 58
+        fi
+        if [ "x${_sp_mode}" == "xselen" ] && [ ! -f ${ICE_COUPLE_DIR}/${SEA_LEVEL_FORCING_NAME%.nc}_2d.nc ]; then
+                sea_level_selen_init_pism_file || exit $?
+        fi
+        return 0
+}
+
+## @fn sea_level_write_vaf()
+## ICE SIDE, couple_out (pism_atmosphere_assemble_final_file). Volume above
+## flotation of the chunk's input and restart -> ice_sea_level.dat, stamped
+## with the run; the first one is kept as sea_level_reference.dat (start of
+## the coupled run; a rerun of that coupling writes it again). A failure stops
+## the run only if this domain's PISM reads the sea level.
+sea_level_write_vaf() {
+        typeset _sv_out=${ICE_COUPLE_DIR}/ice_sea_level.dat _sv_msg _sv_rc
+        echo "                  -   ice volume above flotation -> ice_sea_level.dat"
+        rm -f ${_sv_out}
+        _sv_msg=$(sea_level_python vaf ${first_year_in_chunk_input} ${last_year_in_chunk_restart} ${_sv_out} \
+                        --reference ${ICE_COUPLE_DIR}/sea_level_reference.dat \
+                        --chunk-number ${CHUNK_NUMBER_pism} \
+                        --chunk "${CHUNK_START_DATE_pism} - ${CHUNK_END_DATE_pism}" 2>&1)
+        _sv_rc=$?
+        echo "${_sv_msg}" | sed 's/^/                      /'
+        if [ ${_sv_rc} -eq 0 ] && [ -s ${_sv_out} ]; then
+                return 0
+        fi
+        rm -f ${_sv_out}
+        if [ "x${SEA_LEVEL_COUPLING:-none}" != "xnone" ]; then
+                echo " !!! could not write ${_sv_out}"
+                echo " S T O P  57"
+                exit 57
+        fi
+        echo "                  !   could not write ice_sea_level.dat (sea level not coupled, going on)"
+        return 0
+}
+
+## ---------------------------------------------------------------------------
+## AWI-ESM side
+## ---------------------------------------------------------------------------
+
+## @fn ice2sealevel_check_options()
+## AWI-ESM SIDE, start of ice2echam. The option, and whether every domain's
+## PISM gets what it reads (marker sea_level_coupling.mode from its couple_in).
+ice2sealevel_check_options() {
+        typeset _sc_d _sc_dir _sc_want _sc_bad=""
+        SEA_LEVEL_COUPLING=${SEA_LEVEL_COUPLING:-none}
+        if ! sea_level_check_mode "${SEA_LEVEL_COUPLING}"; then
+                echo " !!! general.sea_level_coupling must be none, global_mean or selen, not >>${SEA_LEVEL_COUPLING}<<"
+                echo " S T O P  56"
+                exit 56
+        fi
+        for _sc_d in $(ice_domain_list); do
+                _sc_dir=$(ice_domain_couple_dir "${_sc_d}")
+                [ -f ${_sc_dir}/sea_level_coupling.mode ] || continue
+                _sc_want=$(cat ${_sc_dir}/sea_level_coupling.mode)
+                case "${_sc_want}:${SEA_LEVEL_COUPLING}" in
+                        none:*|global_mean:global_mean|global_mean:selen|selen:selen) ;;
+                        *) _sc_bad="${_sc_bad} ${_sc_d}(${_sc_want})" ;;
+                esac
+        done
+        if [ -n "${_sc_bad}" ]; then
+                echo " !!! These ice domains read a sea level this side does not compute"
+                echo " !!! (general.sea_level_coupling: ${SEA_LEVEL_COUPLING}):${_sc_bad}"
+                echo " S T O P  56"
+                exit 56
+        fi
+        [ "x${SEA_LEVEL_COUPLING}" == "xselen" ] && ice2sealevel_selen_check_options
+        return 0
+}
+
+## @fn ice2sealevel_update()
+## AWI-ESM SIDE, ice2echam_global. Sum over all domains, history and forcing
+## file per domain, report in ${COUPLE_DIR}/sealevel/.
+ice2sealevel_update() {
+        typeset _su_dirs="" _su_expect="" _su_d _su_dir _su_stamp _su_rep _su_msg _su_rc
+        [ "x${SEA_LEVEL_COUPLING:-none}" == "xnone" ] && return 0
+        echo; echo "                *   sea level from all ice domains (sea_level_coupling=${SEA_LEVEL_COUPLING})"
+        mkdir -p ${COUPLE_DIR}/${SEA_LEVEL_DIR_NAME}
+        _su_rep=${COUPLE_DIR}/${SEA_LEVEL_DIR_NAME}/sea_level_report.txt
+        for _su_d in $(ice_domain_list); do
+                _su_dir=$(ice_domain_couple_dir "${_su_d}")
+                _su_dirs="${_su_dirs} ${_su_dir}"
+                _su_stamp=$(ncdump -h ${_su_dir}/ice_file_for_atmosphere.nc 2>/dev/null \
+                        | sed -n 's/^[[:space:]]*:coupling_chunk_number = \([0-9]*\).*/\1/p' | head -1)
+                [ -n "${_su_stamp}" ] && _su_expect="${_su_expect:+${_su_expect},}$(basename ${_su_dir})=${_su_stamp}"
+        done
+        _su_msg=$(sea_level_python combine ${_su_dirs} --awiesm-chunk ${CHUNK_NUMBER_awiesm:-0} \
+                        --report ${_su_rep} --expect-chunks "${_su_expect}" 2>&1)
+        _su_rc=$?
+        echo "${_su_msg}" | sed 's/^/                -   /'
+        if [ ${_su_rc} -ne 0 ]; then
+                echo " !!! could not compute the sea level from the ice domains"
+                echo " S T O P  57"
+                exit 57
+        fi
+        [ "x${SEA_LEVEL_COUPLING}" == "xselen" ] && ice2sealevel_selen_update
+        return 0
+}
+
+## ---------------------------------------------------------------------------
+## stage 2: SELEN
+## ---------------------------------------------------------------------------
+## Every SEA_LEVEL_SELEN_INTERVAL years since the start of the coupled run
+## (a multiple of the coupling length), ice2echam adds the load of all domains
+## to ${COUPLE_DIR}/sealevel/selen_load.nc, runs SELEN over the whole history
+## (it cannot continue a run) and writes the sea surface change on each
+## domain's grid to <domain>/latest_sea_level_forcing_2d.nc, which PISM reads
+## through -sea_level constant,delta_sl_2d. In between the last field stays.
+## Details: utils/sea_level_selen.py, RUNNING.md 4a.
+
+## @fn sea_level_selen_python()
+sea_level_selen_python() {
+        ( module load python3 >/dev/null 2>&1
+          module load gcc/11.2.0-gcc-11.2.0 >/dev/null 2>&1
+          python3 ${FUNCTION_PATH}/../utils/sea_level_selen.py "$@" )
+}
+
+## @fn sea_level_selen_init_pism_file()
+## ICE SIDE, first couple_in with sea_level_coupling selen: no change yet.
+sea_level_selen_init_pism_file() {
+        typeset _si_out=${ICE_COUPLE_DIR}/${SEA_LEVEL_FORCING_NAME%.nc}_2d.nc _si_msg _si_rc
+        _si_msg=$(sea_level_selen_python init-pism ${INPUT_FILE_pism} ${_si_out} 2>&1)
+        _si_rc=$?
+        echo "${_si_msg}" | sed 's/^/                -   /'
+        if [ ${_si_rc} -ne 0 ]; then
+                echo " !!! could not write ${_si_out}"
+                echo " S T O P  57"
+                exit 57
+        fi
+}
+
+## @fn ice2sealevel_selen_check_options()
+## AWI-ESM SIDE: SELEN build and Green's functions there, numbers numeric.
+ice2sealevel_selen_check_options() {
+        typeset _sco_bad="" _sco_v
+        SEA_LEVEL_SELEN_GF_DIR=${SEA_LEVEL_SELEN_GF_DIR:-${SEA_LEVEL_SELEN_DIR}/gf/VM5a_dt0.1kyr_n100}
+        for _sco_v in sle.exe sha.exe DATA/px-R${SEA_LEVEL_SELEN_RES:-44}.dat \
+                      DATA/topo-R${SEA_LEVEL_SELEN_RES:-44}-ETOPO2022.pix; do
+                [ -e ${SEA_LEVEL_SELEN_DIR}/${_sco_v} ] || _sco_bad="${_sco_bad} ${SEA_LEVEL_SELEN_DIR}/${_sco_v}"
+        done
+        for _sco_v in ebu.dat ebg.dat ebv.dat gamma-REV.dat; do
+                [ -s ${SEA_LEVEL_SELEN_GF_DIR}/${_sco_v} ] || _sco_bad="${_sco_bad} ${SEA_LEVEL_SELEN_GF_DIR}/${_sco_v}"
+        done
+        for _sco_v in "${SEA_LEVEL_SELEN_INTERVAL}" "${SEA_LEVEL_SELEN_RES}" "${SEA_LEVEL_SELEN_LMAX}" \
+                      "${SEA_LEVEL_SELEN_THREADS}"; do
+                case "${_sco_v}" in
+                        ""|*[!0-9.]*) _sco_bad="${_sco_bad} not-a-number(${_sco_v})" ;;
+                esac
+        done
+        if [ -n "${_sco_bad}" ]; then
+                echo " !!! sea_level_coupling selen: missing or invalid:${_sco_bad}"
+                echo " !!! (general.sea_level_selen_dir, sea_level_selen_gf_dir, RUNNING.md 4a)"
+                echo " S T O P  56"
+                exit 56
+        fi
+        return 0
+}
+
+## @fn ice2sealevel_selen_update()
+## AWI-ESM SIDE, after the barystatic part: a SELEN step if this coupling
+## ends one interval.
+ice2sealevel_selen_update() {
+        typeset _ss_dirs="" _ss_d _ss_msg _ss_rc
+        for _ss_d in $(ice_domain_list); do
+                _ss_dirs="${_ss_dirs} $(ice_domain_couple_dir "${_ss_d}")"
+        done
+        echo "                *   sea surface from SELEN (every ${SEA_LEVEL_SELEN_INTERVAL} years)"
+        _ss_msg=$(sea_level_selen_python step ${_ss_dirs} \
+                        --selen-dir ${SEA_LEVEL_SELEN_DIR} --gf-dir ${SEA_LEVEL_SELEN_GF_DIR} \
+                        --cache-dir ${COUPLE_DIR}/${SEA_LEVEL_DIR_NAME} \
+                        --interval ${SEA_LEVEL_SELEN_INTERVAL} --res ${SEA_LEVEL_SELEN_RES:-44} \
+                        --lmax ${SEA_LEVEL_SELEN_LMAX:-128} --nv ${SEA_LEVEL_SELEN_NV:-5} \
+                        --irot ${SEA_LEVEL_SELEN_IROT:-2} --iterations $(echo ${SEA_LEVEL_SELEN_ITERATIONS:-2,2} | tr ',' ' ') \
+                        --threads ${SEA_LEVEL_SELEN_THREADS:-16} \
+                        --report ${COUPLE_DIR}/${SEA_LEVEL_DIR_NAME}/selen_report.txt 2>&1)
+        _ss_rc=$?
+        echo "${_ss_msg}" | sed 's/^/                -   /'
+        if [ ${_ss_rc} -ne 0 ]; then
+                echo " !!! SELEN step failed (log: ${COUPLE_DIR}/${SEA_LEVEL_DIR_NAME}/selen_run/sle.log)"
+                echo " S T O P  57"
+                exit 57
+        fi
+        return 0
+}
+

@@ -76,6 +76,9 @@ def prepare_environment(config):
         "END_DAY_pism": config["general"]["end_date"].sday,
         "CURRENT_YEAR_pism": config["general"]["current_date"].syear,
 
+        # what PISM reads as sea level (none | global_mean | selen); the
+        # volume above flotation is written in any case (ice_sea_level.dat)
+        "SEA_LEVEL_COUPLING": str(ice.get("sea_level_coupling", "none")),
         "MIN_MON_SELECT": int(ice.get("select_min_glacial_depth", 1)),
         "CRITICAL_THK_FOR_MASK_pism": ice.get("thk_threshold", 5.0),
         "OUTPUT_DIR_pism": ice["experiment_outdata_dir"],

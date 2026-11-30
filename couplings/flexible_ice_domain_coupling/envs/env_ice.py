@@ -111,7 +111,12 @@ def prepare_environment(config):
         "DEBM_EXE": ice.get("debm_path", ""),
         "REDUCE_TEMP": int(ice.get("reduce_temp", 0)),
         "REDUCE_TEMP_BY": ice.get("reduce_temp_by", 1),
+        # old scalar switch (barystatic, own domain only, never staged into
+        # PISM): only a warning now, see sea_level_coupling
         "SEA_LEVEL_FORCING": ice.get("sea_level_forcing", 0),
+        # what PISM reads as sea level (component config and RUNNING.md 4a):
+        # none | global_mean | selen. The AWI-ESM side computes it.
+        "SEA_LEVEL_COUPLING": str(ice.get("sea_level_coupling", "none")),
         "CHUNK_NUMBER_pism": config["general"]["chunk_number"],
         "NYEAR": config["general"]["nyear"],
         "iter_coup_interact_method_ice2oce": "BASALSHELF_WATER_ICEBERG_MODEL",

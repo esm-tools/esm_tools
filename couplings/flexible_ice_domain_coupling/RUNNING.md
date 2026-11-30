@@ -323,6 +323,37 @@ once; river discharge to the ocean (JSBACH stream `*_jsbach`, code 218
 moved outlets; a rerun of a coupling gives bit-identical routes and restart.
 The fold's log is `${couple_dir}/hd/hd_fold_restart.log`.
 
+Mass: the merge keeps the start file's `FLAG`, the fold moves water only
+between slots of the same cell, sinks are spread over the ocean inflow points
+by HD as before, and every outlet has a T63 ocean cell within HD's search
+radius. The update conserves water.
+
+**Open questions (left as they are, 2026-11-30)**
+
+1. *Outlets that move because of the method, not the ice.* Inside a replaced
+   catchment every cell takes DynamicHD's direction, and DynamicHD routes
+   differently from the hand-edited PI file. In `rivertest_20261129`, 3142,
+   outlets moved for 7.34 % of the land: 5.54 % because of the ice, 1.80 %
+   (2.7 million km², mostly Antarctica) only because of the method. Replacing
+   fewer cells does not help: the downstream closure of the changed cells
+   (offline variant v2) still leaves 1.58 % and starts taking 0.40 % of land
+   outside the replaced region; the changed cells alone (v3) form loops (1690
+   cells). The kept rule (whole catchments, v1) changes nothing outside.
+   The residual would go only with a start file that DynamicHD made inside the
+   domains, e.g. at the first coupling replace the PI routes of the catchments
+   that drain the domains by the tool's base routing. That changes the routes
+   once at the start, which is a choice for the experiment, not for the
+   coupling.
+2. *The container is not pinned.* The default `river_routing_sif` is
+   `dynamichd_latest.sif` in another user's directory (3.5 GB, 2026-04-29). A
+   new image under that name changes the routes without a trace. Keep a copy
+   with its md5 and point `river_routing_sif` to it for production runs.
+3. *Other dependencies:* module `singularity/3.8.5-gcc-11.2.0` with ~11 GB in
+   `river_routing_tmpdir` per call; `cdo`, `ncdump`, `python3` with `numpy`
+   and `netCDF4`; `update_ice_orography: true` with `oro_lo_res_source:
+   high_res`; `latest_hdpara.nc` in `files_to_wait_for`. Not with water
+   isotopes.
+
 ### Switches read from `jsbach:`
 
 | key | default | effect |
@@ -486,7 +517,8 @@ pism_nh:
 | `glacial_mask_from_pos_smb` | `1` | ECHAM glacier mask: `1` = ice thicker than `thk_threshold` **or** positive SMB, `0` = ice thickness only (ice-free land with positive SMB does not become glacier) |
 | `orog_reference_pism` | `1` | reference the orography anomaly is taken against. **Only `0` or `1`**, checked like `oro_update_var`: anything else stops `pism2atmosphere` with exit 43. `0` = legacy (anomaly against this chunk's PISM input every chunk); `1` = at the first coupling of each ice domain hand ECHAM the absolute ice sheet surface (ECHAM's orography becomes the ice model's there), afterwards only the change over each chunk. "First" = no earlier `ice_file_for_atmosphere.nc` in the domain's couple dir (repeat-safe via `ice_orog_absolute.chunk`); not tied to a chunk number |
 | `orog_surface_definition` | `physical` | surface height handed to the atmosphere. `physical` = what is actually there above sea level: `topg+thk` on grounded ice and land, the freeboard on floating ice, 0 over open ocean. `thk_plus_topg` = legacy, `topg+thk` everywhere (the bed depth over open ocean, so a retreat onto a marine bed pulled ECHAM's orography below sea level). Anything else: exit 49 |
-| `sea_level_forcing` | `0` | apply a sea level forcing |
+| `sea_level_coupling` | `none` | the sea level PISM runs with (section 4a): `none` PISM's constant 0; `global_mean` the barystatic change of all ice domains; `selen` the sea surface change from SELEN on the PISM grid. Read by the component config, which stages the file and adds the PISM options. The AWI-ESM runscript must set `general.sea_level_coupling` to the same or more (exit 56) |
+| `sea_level_forcing` | `0` | **not used any more** (only a warning): its file counted only the domain's own ice, was written only with monthly extra output and reached PISM nowhere. Use `sea_level_coupling` |
 | `ocean_depth_mean` | `wet`, or `legacy` with `ANOMALY_OCEAN_*` | how the ocean temperature/salinity handed to PICO or `th` is reduced to one layer; points below the sea floor (FESOM writes T = S = 0 there) are never used. `wet` = mean over the water between `ocean_depth_top` and `ocean_depth_bottom`, each level weighted by the metres of water it stands for (layer between the midpoints to its neighbours, cut to the range); where the sea floor is shallower than `ocean_depth_top`, the deepest water above it. `bottom` = the deepest wet level not deeper than `ocean_depth_bottom`: the water at the sea floor on the shelf, the water at `ocean_depth_bottom` in deeper ocean (PICO is calibrated with shelf bottom water); `ocean_depth_top` is not used. `legacy` = the old plain mean over FESOM levels 1–20 after the regridding, the zeros below the sea floor included (shelf salinity far too low); the depth range is ignored. Unset, it is `legacy` when ocean anomaly forcing is on, because `BASE_STATE_OCEAN_FNAME` was made with the old mean and only the same mean cancels its errors: set `wet` or `bottom` once the base state is made with it. Anything else: exit 17 |
 | `ocean_depth_top`, `ocean_depth_bottom` | `0`, `410` | depth range in m below sea level, both ends included, for `ocean_depth_mean: wet` (`bottom` uses only `ocean_depth_bottom`). `0`–`410` m = FESOM levels 1–20, the range used before. Stops with exit 16 if no ocean level lies in the range |
 | `ANOMALY_AIR_TEMPERATURE`, `ANOMALY_PRECIPITATION` | `0` | atmospheric anomaly coupling; need `REFERENCE_ATMOS_FNAME` and `BASE_STATE_ATMOS_FNAME` |
@@ -494,6 +526,166 @@ pism_nh:
 | `chunk_size` (in the `modelN` block) | — | the domain's own chunk size; each domain may have its own |
 
 ---
+
+### 4a. Sea level from all ice sheets (`sea_level_coupling`)
+
+Without it PISM runs at sea level 0 and each ice sheet only knows about
+itself. With it the sea level each PISM domain sees follows the ice of every
+coupled domain. Set it in both runscripts:
+
+```yaml
+# awiesm.yaml (AWI-ESM side: computes it)      # pism_nh.yaml / pism_sh.yaml (reads it)
+general:                                        pism_sh:
+    sea_level_coupling: global_mean                 sea_level_coupling: global_mean
+```
+
+Do not also put a `sea_level:` block under the domain's `couplers:` (PISM
+would get `-sea_level` twice).
+
+**`global_mean` (stage 1).** One number for the whole ocean, the barystatic
+change since the start of the coupled run:
+
+    delta_SL = − Σ_domains ΔV_af · ρ_ice / ρ_fresh water / A_ocean
+
+V_af is the grounded ice volume that does not displace sea water. This is
+PISM's own `sea_level_rise_potential` (same formula, densities and ocean area
+3.625e14 m²; equal to 1e-5 m on `flextest_20261123`), summed over every domain.
+So Antarctica sees Greenland's loss and the other way round.
+
+How it runs:
+- Every domain's `pism2atmosphere` writes V_af of the chunk's input and
+  restart to `<domain>/ice_sea_level.dat`. The first one is kept as
+  `sea_level_reference.dat`, the start of the coupled run.
+- `ice2echam` adds them up after all domains have delivered. It adds one record
+  at each domain's own end-of-chunk time to `<domain>/sea_level_history.dat`.
+  A rerun replaces its record.
+- `ice2echam` also writes `<domain>/latest_sea_level_forcing.nc` (`delta_SL(time)`,
+  in m, on PISM's time axis) and a line in `${couple_dir}/sealevel/sea_level_report.txt`.
+- PISM reads that file through `-sea_level constant,delta_sl`. It interpolates
+  linearly between the records and keeps the last value beyond them (tested
+  with pismr 1.2.1). So during a chunk PISM runs with the value from the end
+  of the previous chunk: constant within the chunk, one chunk late.
+- Before the first coupling the domain's couple_in starts the history with 0
+  at the time of the PISM input. Afterwards couple_in stops with exit 58 if
+  the history does not reach the input's time, i.e. the AWI-ESM side did not
+  add the last coupling. To start again from 0, remove `sea_level_history.dat`
+  and `sea_level_reference.dat` in the domain's couple directory.
+
+Stage 1 is right far from the ice and wrong near it. Near a shrinking ice
+sheet the sea actually falls: the sheet pulls less water towards it and the
+land rises. That matters for grounding lines. Stage 2 handles it.
+
+**`selen` (stage 2).** The sea surface change on each PISM grid from SELEN4
+(Spada & Melini 2019, GMD 12, 5055). SELEN includes self-gravitation, a
+viscoelastic Earth (VM5a) and rotation. It runs every
+`sea_level_selen_interval` years of the coupled run, in `ice2echam` after
+stage 1. Stage 1 still runs every coupling, so the scalar history and its
+checks stay.
+
+What SELEN gets:
+- The load is the change since the start of the coupled run of PISM's ice
+  thickness above flotation, from all domains.
+- It is summed from PISM's cells onto SELEN's equal-area pixels (R44: 75 692
+  pixels, about 46 km), so the mass is exactly PISM's.
+- The load sits on SELEN's present-day state (ICE-6G ice, ETOPO 2022
+  bedrock), which is assumed to be in equilibrium at the start.
+- Pixels with a load change are kept grounded in SELEN, so SELEN cannot drop
+  load or move shorelines because PISM's ice differs from ICE-6G.
+- Above-flotation thickness is the right load for marine ice too: the part
+  below flotation is replaced by sea water of the same mass.
+
+SELEN cannot continue a run. Every step solves the whole history again; the
+history is kept in `${couple_dir}/sealevel/selen_load.nc`.
+
+What PISM gets: `<domain>/latest_sea_level_forcing_2d.nc`, read through
+`-sea_level constant,delta_sl_2d`. PISM regrids it and keeps it until the
+next SELEN step. The field is the sea surface change, not the relative sea
+level S = N − U:
+- PISM's Lingle–Clark already moves `topg`, so S would count the uplift twice.
+- SELEN's N is in the centre-of-mass frame, and its uplift U carries a
+  degree-1 translation of the solid Earth (2–3 mm far from Greenland for 6 mm
+  of global rise) that PISM's bed never has.
+- So PISM gets N − U(l=1), the sea surface seen from the centre of the solid
+  Earth. Far from the ice this equals S within 0.5 mm (Greenland test); near
+  the ice the uplift is left to Lingle–Clark.
+
+| key (under `general:` of the AWI-ESM runscript) | default | effect |
+|---|---|---|
+| `sea_level_coupling` | `none` | `none` / `global_mean` / `selen` |
+| `sea_level_selen_dir` | `/work/ab0246/a270124/software/selen` | SELEN build: `sle.exe`, `sha.exe`, `DATA/` (unpacked) |
+| `sea_level_selen_gf_dir` | `<selen_dir>/gf/VM5a_dt0.1kyr_n100` | Green's functions (`ebu`, `ebg`, `ebv`, `gamma-REV`) made by `LOVE-NUMBERS/TABOO.sh` for **this interval**. Their step length (from the `.cfg` next to them) must equal the interval, and their number of steps limits the run (100 steps × 100 yr = 10 kyr) |
+| `sea_level_selen_interval` | `100` | years between SELEN steps; a multiple of the coupling length |
+| `sea_level_selen_resolution` | `44` | Tegmark resolution of the pixels |
+| `sea_level_selen_lmax` | `128` | maximum harmonic degree (about 160 km) |
+| `sea_level_selen_layers` | `5` | mantle layers of the Earth model (VM5a: 5) |
+| `sea_level_selen_rotation` | `2` | 0 none, 1 classical, 2 revised rotation theory |
+| `sea_level_selen_iterations` | `2,2` | external, internal iterations |
+| `sea_level_selen_threads` | `16` | OpenMP threads (the couple-in runs inside the compute job) |
+
+Build (once): clone github.com/geodynamics/selen, then:
+1. `gunzip -k DATA/*.gz`;
+2. `make` in `src/` and `LOVE-NUMBERS/src/` with `gcc/11.2.0-gcc-11.2.0`;
+3. run `sh TABOO.sh <cfg>` with `NN` steps of `interval/1000` kyr.
+
+The SH tables (`sha.exe`, about 1 GB for R44/L128) are made at the first step
+in `${couple_dir}/sealevel/`.
+
+Cost per SELEN call, R44/L128 on 16 threads (login node), with the coupling's
+own steps:
+
+| steps | time |
+|---|---|
+| up to 3 | 67 s |
+| 50 | 271 s |
+| 100 | 476 s |
+| 100, LMAX 64 | 120 s |
+
+Every 100 years over 10 kyr that is about 100 calls and 7 hours in all, spent
+in the couple-in of the compute job.
+
+Checked offline:
+- the Legendre functions and longitude table against SELEN's own (2e-5);
+- Greenland losing 1 m of ice: the sea falls near Greenland, and far away S
+  is 1.08–1.18 times the ocean mean;
+- three couplings on `flextest_20261123` (10-year steps): SELEN's
+  ocean-average sea level equals stage 1 within 0.6 %, the difference being
+  SELEN's ocean area against PISM's;
+- a rerun gives the same field;
+- pismr 1.2.1 reads the file.
+
+What stays (P8 of the plan):
+- Sea level reaches PISM up to one interval late.
+- No background GIA from the last glacial cycle (optional for
+  present-day-like starts, not implemented).
+- Ocean thermal expansion, mountain glaciers and ice outside the domains are
+  not in the load.
+- Coastline migration caused by the coupled change itself is ignored, beyond
+  SELEN's own topography.
+
+With a sea level other than 0:
+- The surface height for ECHAM (`orog_surface_definition: physical`) is
+  taken above PISM's own sea level (`effective_sea_level_elevation` in the
+  file): `max(topg + thk − sl, freeboard)`.
+- The floating-ice fallback without PISM's mask uses that sea level too.
+- ECHAM's and FESOM's coastlines stay fixed.
+- The ocean depths for PICO and the three-equation melt are taken below sea
+  level 0. That is off by the sea level change (centimetres to metres), which
+  is left as it is.
+
+Exit codes:
+- 56: options, a missing SELEN build or Green's functions, or a domain that
+  reads more than the AWI-ESM side computes;
+- 57: a computation failed. For SELEN this includes Green's functions for
+  another step length or fewer steps, and the domains being at different
+  times since the start;
+- 58: PISM would start on an old sea level.
+
+Files: `sealevel/coupling_sealevel.functions`, `utils/sea_level_barystatic.py`,
+`utils/sea_level_selen.py`. In `${couple_dir}/sealevel/`:
+- `sea_level_report.txt`, `selen_report.txt`;
+- `selen_load.nc`;
+- `selen_run/` (the last run, with `sle.log`);
+- the SH table and the pixel maps.
 
 ## 5. Shell-only switches
 

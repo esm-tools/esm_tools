@@ -18,6 +18,7 @@ pism2awiesm() {
     . ${FUNCTION_PATH}/../general/general_lists.functions
     . ${FUNCTION_PATH}/../general/general_helpers.functions
     . ${FUNCTION_PATH}/../general/coupling_general.functions
+    . ${FUNCTION_PATH}/../sealevel/coupling_sealevel.functions
 
     ice_domain_select "${ICE_DOMAIN:-.}"
     echo " *** couple_out for ice domain '${ICE_DOMAIN}' -> ${ICE_COUPLE_DIR}"

@@ -38,6 +38,34 @@ pism:
                 atmo_forcing: "latest_atmo_forcing_file.nc"
                 ocean_forcing: "latest_ocean_forcing_file.nc"
 
+    # Sea level from all coupled ice sheets (flexible coupling, RUNNING.md
+    # section 4a). The AWI-ESM side writes the file (general.sea_level_coupling).
+    #   none         PISM's constant sea level, as before
+    #   global_mean  delta_SL(t): the barystatic change of all ice domains
+    #   selen        delta_SL(t, y, x): sea surface change from SELEN
+    sea_level_coupling: none
+    choose_sea_level_coupling:
+        global_mean:
+            add_input_files:
+                sl_forcing: sl_forcing
+            add_input_sources:
+                sl_forcing: "${general.experiment_couple_dir}/latest_sea_level_forcing.nc"
+            add_input_in_work:
+                sl_forcing: "latest_sea_level_forcing.nc"
+            add_pism_command_line_opts:
+                - "-sea_level constant,delta_sl"
+                - "-ocean_delta_sl_file latest_sea_level_forcing.nc"
+        selen:
+            add_input_files:
+                sl_forcing: sl_forcing
+            add_input_sources:
+                sl_forcing: "${general.experiment_couple_dir}/latest_sea_level_forcing_2d.nc"
+            add_input_in_work:
+                sl_forcing: "latest_sea_level_forcing_2d.nc"
+            add_pism_command_line_opts:
+                - "-sea_level constant,delta_sl_2d"
+                - "-ocean.delta_sl_2d.file latest_sea_level_forcing_2d.nc"
+
     restart_in_files:
         restart: restart
     restart_in_sources:

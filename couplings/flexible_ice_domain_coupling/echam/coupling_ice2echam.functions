@@ -6,6 +6,8 @@
 . ${FUNCTION_PATH}/../general/ice_domains.functions
 # River routes that follow the ice sheets (river_routing)
 . ${FUNCTION_PATH}/coupling_ice2hd.functions
+# Sea level from all ice domains for PISM (sea_level_coupling)
+. ${FUNCTION_PATH}/../sealevel/coupling_sealevel.functions
 #
 # coupling_ice2echam.functions -- ice sheet(s) -> ECHAM6/JSBACH
 #
@@ -84,6 +86,7 @@ ice2echam() {
                 update_orography_check_options
         fi
         hd_update_check_options
+        ice2sealevel_check_options
 
         define_echam_names
 
@@ -227,6 +230,8 @@ ice2echam_global() {
         if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
                 ice2echam_mark_restarts
         fi
+        # the sea level the ice domains see in their next chunk
+        ice2sealevel_update
 }
 
 ## ---------------------------------------------------------------------------

@@ -1,0 +1,398 @@
+#!/usr/bin/ksh
+#
+# coupling_ice2hd.functions -- river routes of the HD model follow the ice sheets
+#
+# The HD model reads one hdpara.nc (flow directions FDIR and the reservoir
+# parameters of every 0.5-degree cell). Without this step it keeps the routes
+# of the start file while the ice sheets change the surface. With
+# echam.river_routing other than "none", ice2echam recomputes the routes from the
+# current surface with DynamicHD (T. Riddick) at every coupling and hands
+# ${COUPLE_DIR}/latest_hdpara.nc to the HD model (hdmodel.yaml,
+# choose_echam.river_routing). RUNNING.md section 3b.
+#
+#   river_routing: none                the start file all the time (default)
+#                  changed_catchments  the start file, with the catchments whose
+#                                      routing changed taken from DynamicHD
+#                  full                DynamicHD's file everywhere; only for
+#                                      start files DynamicHD made (paleo setups)
+#
+# Inputs of DynamicHD, on its 10' grid (2160 x 1080):
+#   orography   = present-day base orography (ICE-5G 0k)
+#                 + remapcon(T511 orography accumulator - T511 reference),
+#                 i.e. exactly the surface change ECHAM gets, all domains
+#                 summed (the orography coupling has already reduced them)
+#   base orog.  = ICE-5G 0k
+#   land-sea    = the start file's FLAG (0 land, 1 sea): FLAG never changes,
+#                 and the tool's FLAG then equals the start file's
+#   glacier     = PISM ice (thk > 1 m) inside the domain footprints, ICE-5G
+#                 outside, in percent
+#
+# changed_catchments compares the tool with itself: a reference run on the
+# base orography (once per experiment) against the run on the current one.
+# The start file's own differences to the tool (hand-edited routes, the older
+# routing of the PI file) therefore never count as "changed".
+# utils/hd_merge_changed_catchments.py merges and checks the file.
+#
+# The tool runs from a container (echam.river_routing_sif) with singularity
+# (echam.river_routing_singularity_module). The SIF is unpacked into a temporary
+# sandbox of ~11 GB under echam.river_routing_tmpdir for every call; one call
+# takes ~20 s and 0.6 GB of memory.
+#
+# The routes are recomputed only when the surface moved by more than
+# echam.river_routing_min_change (m, default 50) in a 10' cell, or the glacier mask
+# changed, since the last recomputation. Otherwise latest_hdpara.nc points to
+# the file of that last recomputation.
+#
+# After every switch the HD restart is adapted (hd_update_fold_restart).
+#
+# Exit codes: 52 option or setup error, 53 DynamicHD failed, 54 the merged file
+# or the restart failed a check, 80 no HD restart.
+
+HD_UPDATE_DIR_NAME=hd
+
+## @fn hd_update_check_options()
+## GLOBAL, at the start of ice2echam: misspelt or impossible options stop
+## before anything is touched.
+hd_update_check_options() {
+        case "x${river_routing:-none}" in
+            xnone) return 0 ;;
+            xfull|xchanged_catchments) ;;
+            *)  echo " !!! river_routing must be 'none', 'changed_catchments' or 'full', not >${river_routing}<"
+                echo " S T O P  52"; exit 52 ;;
+        esac
+        if [ "${ISM_TO_ECHAM_update_orography:-1}" -ne 1 ]; then
+                echo " !!! river_routing=${river_routing} needs the orography update (update_ice_orography: true):"
+                echo " !!! the routes are made from its high-resolution orography"
+                echo " S T O P  52"; exit 52
+        fi
+        if [ "x${oro_lo_res_source:-high_res}" != "xhigh_res" ] || [ "x${ORO_HIGH_RES_REFERENCE_FILE}" = "xnone" ]; then
+                echo " !!! river_routing=${river_routing} needs the high-resolution orography path"
+                echo " !!! (oro_lo_res_source: high_res and no oro_high_res_reference_file: none)"
+                echo " S T O P  52"; exit 52
+        fi
+        if [ ! -f "${HD_UPDATE_START_FILE}" ] && [ ! -f ${COUPLE_DIR}/${HD_UPDATE_DIR_NAME}/hdpara_start.nc ]; then
+                echo " !!! river routing: start file >${HD_UPDATE_START_FILE}< not found (echam.river_routing_start_file)"
+                echo " S T O P  52"; exit 52
+        fi
+        if [ ! -f "${HD_UPDATE_SIF}" ]; then
+                echo " !!! river routing: DynamicHD container >${HD_UPDATE_SIF}< not found (echam.river_routing_sif)"
+                echo " S T O P  52"; exit 52
+        fi
+        # the isotope HD restart keeps its own reservoir slots, which
+        # hd_update_fold_restart does not adapt
+        if [ "x${HD_UPDATE_WISO}" = "x1" ]; then
+                echo " !!! river_routing is not available with water isotopes (with_wiso): the"
+                echo " !!! HD isotope restart (hdrestart_wiso) would not follow the new routes"
+                echo " S T O P  52"; exit 52
+        fi
+        case "${river_routing_min_change:-50}" in
+            ""|*[!0-9.]*|*.*.*)
+                echo " !!! river_routing_min_change must be a number (m), not >${river_routing_min_change}<"
+                echo " S T O P  52"; exit 52 ;;
+        esac
+}
+
+## @fn hd_update_grid_10min()
+## Writes DynamicHD's 10' grid description to $1.
+hd_update_grid_10min() {
+        cat > $1 <<'EOF'
+gridtype  = lonlat
+gridsize  = 2332800
+xsize     = 2160
+ysize     = 1080
+xname     = lon
+xunits    = "degrees_east"
+yname     = lat
+yunits    = "degrees_north"
+xfirst    = 0
+xinc      = 0.1666667
+yfirst    = -89.91667
+yinc      = 0.1666667
+EOF
+}
+
+## @fn hd_update_singularity()
+## Runs singularity with the arguments given, with the module loaded and the
+## sandbox in river_routing_tmpdir. Returns singularity's exit code.
+hd_update_singularity() {
+        (
+                module load ${HD_UPDATE_SINGULARITY_MODULE} >/dev/null 2>&1
+                export SINGULARITY_TMPDIR=${HD_UPDATE_TMPDIR:-${TMPDIR:-/tmp}}
+                mkdir -p ${SINGULARITY_TMPDIR}
+                singularity "$@"
+        )
+}
+
+## @fn hd_update_prepare_static()
+## GLOBAL, once per experiment: start file, 10' grid, land-sea mask from the
+## start file's FLAG, base orography and glacier mask (ICE-5G 0k). Kept in
+## ${COUPLE_DIR}/hd, so a later change of the start file in the config does not
+## change the experiment's reference.
+hd_update_prepare_static() {
+        typeset _ps_d=$1 _ps_ice5g
+        if [ ! -f ${_ps_d}/hdpara_start.nc ]; then
+                cp ${HD_UPDATE_START_FILE} ${_ps_d}/hdpara_start.nc || return 1
+                echo "                -   start file: ${HD_UPDATE_START_FILE}"
+        fi
+        [ -f ${_ps_d}/grid_10min.txt ] || hd_update_grid_10min ${_ps_d}/grid_10min.txt
+        if [ ! -f ${_ps_d}/lsmask_10min.nc ]; then
+                cdo -s -L -setmisstoc,1 -remapnn,${_ps_d}/grid_10min.txt -chname,FLAG,field_value \
+                        -addc,1 -mulc,-1 -selname,FLAG ${_ps_d}/hdpara_start.nc ${_ps_d}/lsmask_10min.nc \
+                        2>>cdo_stderr_ice2echam || return 1
+        fi
+        if [ ! -f ${_ps_d}/present_day_orog_10min.nc ] || [ ! -f ${_ps_d}/glacier_ref_10min.nc ]; then
+                if [ -n "${HD_UPDATE_BASE_OROGRAPHY}" ]; then
+                        _ps_ice5g=${HD_UPDATE_BASE_OROGRAPHY}
+                else
+                        # the ICE-5G 0k file DynamicHD ships with
+                        _ps_ice5g=${_ps_d}/ice5g_v1_2_00_0k_10min.nc
+                        if [ ! -f ${_ps_ice5g} ]; then
+                                hd_update_singularity exec --cleanenv --no-home --bind ${_ps_d}:/hdout ${HD_UPDATE_SIF} \
+                                        cp /scif/apps/dynamic_hd/share/ice5g_v1_2_00_0k_10min.nc /hdout/ \
+                                        >> ${_ps_d}/singularity.log 2>&1 || return 1
+                        fi
+                fi
+                cdo -s -L -remapnn,${_ps_d}/grid_10min.txt -chname,orog,Topo -selname,orog ${_ps_ice5g} \
+                        ${_ps_d}/present_day_orog_10min.nc 2>>cdo_stderr_ice2echam || return 1
+                cdo -s -L -remapnn,${_ps_d}/grid_10min.txt -selname,sftgif ${_ps_ice5g} \
+                        ${_ps_d}/glacier_ref_10min.nc 2>>cdo_stderr_ice2echam || return 1
+        fi
+}
+
+## @fn hd_update_glacier_domain()
+## PER DOMAIN: PISM's ice cover (thk > 1 m, percent) and footprint on the 10'
+## grid, from the chunk's ice_surface.nc (written by pism2atmosphere).
+hd_update_glacier_domain() {
+        typeset _hg_s=${ICE_COUPLE_DIR}/ice_surface.nc _hg_o=${ICE_COUPLE_DIR}/hd_glacier_10min.nc
+        typeset _hg_n_s _hg_n_f _hg_g=${COUPLE_DIR}/${HD_UPDATE_DIR_NAME}/grid_10min.txt
+        rm -f ${_hg_o}
+        if [ ! -f ${_hg_s} ]; then
+                echo " !!! river routing: ${ICE_DOMAIN} has no ice_surface.nc (written by pism2atmosphere)"
+                return 1
+        fi
+        _hg_n_s=$(ncdump -h ${_hg_s} | sed -n 's/.*:coupling_chunk_number = \([0-9]*\).*/\1/p')
+        _hg_n_f=$(ncdump -h ${ICE_COUPLE_DIR}/ice_file_for_atmosphere.nc | sed -n 's/.*:coupling_chunk_number = \([0-9]*\).*/\1/p')
+        if [ "x${_hg_n_s}" = "x" ] || [ "x${_hg_n_s}" != "x${_hg_n_f}" ]; then
+                echo " !!! river routing: ${ICE_DOMAIN}'s ice_surface.nc is from chunk >${_hg_n_s}<, the forcing from >${_hg_n_f}<"
+                return 1
+        fi
+        if ice_griddes_has_corners "${ICE_COUPLE_DIR}/ice.griddes"; then
+                CDO_REMAP_NORM=frac cdo -s -L -setmisstoc,0 -remapcon,${_hg_g} -setgrid,${ICE_COUPLE_DIR}/ice.griddes \
+                        -expr,'ice=(thk>1)*100;dom=thk*0+1' ${_hg_s} ${_hg_o} 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        else
+                cdo -s -L -setmisstoc,0 -remapbil,${_hg_g} -setgrid,${ICE_COUPLE_DIR}/ice.griddes \
+                        -expr,'ice=(thk>1)*100;dom=thk*0+1' ${_hg_s} ${_hg_o} 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        fi
+        [ -s ${_hg_o} ]
+}
+
+## @fn hd_update_inputs()
+## GLOBAL. Writes the current orography change and glacier mask on the 10' grid
+## into directory $1 (delta.nc, glacier.nc).
+hd_update_inputs() {
+        typeset _hin_o=$1 _hin_d=${COUPLE_DIR}/${HD_UPDATE_DIR_NAME} _hin_hi=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
+        typeset _hin_dom _hin_first=1
+        if [ ! -f ${_hin_hi} ] || [ ! -f "${hi_res_init_oro}" ]; then
+                echo " !!! river routing: no high-resolution orography (${_hin_hi}, reference >${hi_res_init_oro}<)"
+                return 1
+        fi
+        cdo -s -L -setmisstoc,0 -remapcon,${_hin_d}/grid_10min.txt \
+                -sub -setgrid,T511grid -selname,oromea ${_hin_hi} \
+                     -setgrid,T511grid -chname,OROMEA,oromea -selname,OROMEA ${hi_res_init_oro} \
+                ${_hin_o}/delta.nc 2>>cdo_stderr_ice2echam || return 1
+
+        ice_domain_foreach hd_update_glacier_domain || return 1
+        for _hin_dom in $(ice_domain_list); do
+                if [ ${_hin_first} -eq 1 ]; then
+                        cp $(ice_domain_couple_dir ${_hin_dom})/hd_glacier_10min.nc ${_hin_o}/pism_glac.nc
+                        _hin_first=0
+                else
+                        cdo -s -L -add ${_hin_o}/pism_glac.nc $(ice_domain_couple_dir ${_hin_dom})/hd_glacier_10min.nc \
+                                ${_hin_o}/pism_glac.tmp.nc 2>>cdo_stderr_ice2echam || return 1
+                        mv ${_hin_o}/pism_glac.tmp.nc ${_hin_o}/pism_glac.nc
+                fi
+        done
+        # PISM inside the footprints (where more than half of the 10' cell is
+        # covered by a domain), ICE-5G outside
+        cdo -s -L -setname,sftgif -ifthenelse -gtc,0.5 -selname,dom ${_hin_o}/pism_glac.nc \
+                -minc,100 -selname,ice ${_hin_o}/pism_glac.nc ${_hin_d}/glacier_ref_10min.nc \
+                ${_hin_o}/glacier.nc 2>>cdo_stderr_ice2echam || return 1
+        rm -f ${_hin_o}/pism_glac.nc
+}
+
+## @fn hd_update_needed()
+## GLOBAL. Returns 0 if the routes have to be recomputed: no earlier
+## recomputation, a rerun of the same coupling, more than river_routing_min_change
+## of surface change in a 10' cell, or a changed glacier mask.
+hd_update_needed() {
+        typeset _hn_d=${COUPLE_DIR}/${HD_UPDATE_DIR_NAME} _hn_new=$1 _hn_last _hn_dz _hn_ng
+        [ -f ${_hn_d}/last_update ] || { echo "                -   first recomputation of the routes"; return 0; }
+        _hn_last=$(cat ${_hn_d}/last_update)
+        if [ "x${_hn_last}" = "x${HD_UPDATE_LABEL}" ] || [ ! -d ${_hn_d}/${_hn_last} ]; then
+                echo "                -   rerun of this coupling: routes recomputed"
+                return 0
+        fi
+        _hn_dz=$(cdo -s -outputf,%.1f -fldmax -abs -sub ${_hn_new}/delta.nc ${_hn_d}/${_hn_last}/delta.nc 2>>cdo_stderr_ice2echam | tr -d ' ')
+        _hn_ng=$(cdo -s -outputf,%.0f -fldsum -ne -gtc,50 ${_hn_new}/glacier.nc -gtc,50 ${_hn_d}/${_hn_last}/glacier.nc 2>>cdo_stderr_ice2echam | tr -d ' ')
+        echo "                -   since the routes of ${_hn_last}: surface change up to ${_hn_dz} m, ${_hn_ng} 10' cells with another glacier mask"
+        if [ -z "${_hn_dz}" ] || [ -z "${_hn_ng}" ]; then
+                return 0
+        fi
+        awk -v z="${_hn_dz}" -v t="${river_routing_min_change:-50}" -v g="${_hn_ng}" 'BEGIN { exit !(z + 0 > t + 0 || g + 0 > 0) }'
+}
+
+## @fn hd_update_run_tool()
+## Runs DynamicHD on the inputs in $1 (orography.nc, present_day_orog.nc,
+## lsmask.nc, glacier_mask.nc) into $2. Writes $2/hdpara.nc.
+hd_update_run_tool() {
+        typeset _ht_in=$1 _ht_out=$2 _ht_label=$3 _ht_t0 _ht_f
+        rm -rf ${_ht_out}; mkdir -p ${_ht_out}
+        _ht_t0=$(date +%s)
+        if ! hd_update_singularity run --env UCX_TLS=tcp,self --env OMPI_MCA_pml=ob1 \
+                --env OMPI_MCA_btl=tcp,self --env CONDARC="" --cleanenv --no-home \
+                --bind ${_ht_in}:/scif/data/dynamic_hd/input:ro,${_ht_out}:/scif/data/dynamic_hd/output \
+                ${HD_UPDATE_SIF} --not-first-timestep --exp-id ${EXP_ID} --time-label ${_ht_label} \
+                > ${_ht_out}/dynamic_hd.log 2>&1; then
+                echo " !!! river routing: DynamicHD failed, see ${_ht_out}/dynamic_hd.log"
+                tail -20 ${_ht_out}/dynamic_hd.log
+                return 1
+        fi
+        _ht_f=${_ht_out}/hdpara_${EXP_ID}_${_ht_label}.nc
+        if [ ! -s ${_ht_f} ]; then
+                echo " !!! river routing: DynamicHD wrote no ${_ht_f}, see ${_ht_out}/dynamic_hd.log"
+                return 1
+        fi
+        mv ${_ht_f} ${_ht_out}/hdpara.nc
+        # keep only the parameter file and the log
+        find ${_ht_out} -maxdepth 1 -name '*min_*.nc' -exec rm -f {} +
+        echo "                -   DynamicHD: $(( $(date +%s) - _ht_t0 )) s"
+}
+
+## @fn hd_update_restart_file()
+## The HD restart the next run starts from: the newest
+## ${RESTART_DIR_hdmodel}/restart_${EXP_ID}_<date>_hdrestart.nc dated before
+## the chunk start. Prints nothing if there is none.
+hd_update_restart_file() {
+        typeset _rf_start=${CHUNK_START_DATE_echam%%T*}
+        _rf_start=${_rf_start//-/}
+        ls ${RESTART_DIR_hdmodel}/restart_${EXP_ID}_*_hdrestart.nc 2>/dev/null \
+                | sed -n "s|.*/restart_${EXP_ID}_\([0-9]*\)_hdrestart\.nc$|\1 &|p" \
+                | awk -v s="${_rf_start}" '$1 + 0 < s + 0' | sort -n | tail -1 | cut -d' ' -f2
+}
+
+## @fn hd_update_fold_restart()
+## GLOBAL, after latest_hdpara.nc is set: water in reservoir slots that the new
+## routes no longer use would never drain (utils/hd_fold_restart.py); move it
+## into the active slots of the same cell. The restart is one of the files
+## ice2echam saves and restores around a rerun (ice2echam_edited_restarts).
+hd_update_fold_restart() {
+        typeset _fr_rst _fr_rc _fr_log=${COUPLE_DIR}/${HD_UPDATE_DIR_NAME}/hd_fold_restart.log
+        _fr_rst=$(hd_update_restart_file)
+        if [ -z "${_fr_rst}" ] || [ ! -f "${_fr_rst}" ]; then
+                echo " !!! river routing: no HD restart before ${CHUNK_START_DATE_echam} in ${RESTART_DIR_hdmodel}"
+                echo " S T O P  80"; exit 80
+        fi
+        echo "                -   HD restart $(basename ${_fr_rst}):"
+        ( module load python3 >/dev/null 2>&1
+          python3 ${FUNCTION_PATH}/../utils/hd_fold_restart.py ${_fr_rst} ${COUPLE_DIR}/latest_hdpara.nc ) \
+                > ${_fr_log} 2>&1
+        _fr_rc=$?
+        sed 's/^/                    /' ${_fr_log}
+        if [ ${_fr_rc} -ne 0 ]; then
+                echo " !!! river routing: could not adapt the HD restart ${_fr_rst}"
+                echo " S T O P  54"; exit 54
+        fi
+}
+
+## @fn hd_update_river_routing()
+## GLOBAL, after the orography update. Writes ${COUPLE_DIR}/latest_hdpara.nc.
+hd_update_river_routing() {
+        typeset _hr_d=${COUPLE_DIR}/${HD_UPDATE_DIR_NAME} _hr_new _hr_base _hr_rc _hr_out _hr_last _hr_f
+        [ "x${river_routing:-none}" = "xnone" ] && return 0
+        echo ""
+        echo "                *   river routes for the current ice sheets (river_routing=${river_routing})"
+        HD_UPDATE_LABEL=${CHUNK_START_DATE_echam%%T*}
+        HD_UPDATE_LABEL=${HD_UPDATE_LABEL//-/}
+        mkdir -p ${_hr_d}
+        if ! hd_update_prepare_static ${_hr_d}; then
+                echo " !!! river routing: could not prepare the static inputs in ${_hr_d} (see cdo_stderr_ice2echam, ${_hr_d}/singularity.log)"
+                echo " S T O P  52"; exit 52
+        fi
+
+        _hr_new=${_hr_d}/${HD_UPDATE_LABEL}
+        rm -rf ${_hr_new}.inputs; mkdir -p ${_hr_new}.inputs
+        if ! hd_update_inputs ${_hr_new}.inputs; then
+                echo " S T O P  52"; exit 52
+        fi
+
+        if ! hd_update_needed ${_hr_new}.inputs; then
+                _hr_last=$(cat ${_hr_d}/last_update)
+                echo "                -   below river_routing_min_change (${river_routing_min_change:-50} m): routes of ${_hr_last} kept"
+                rm -rf ${_hr_new}.inputs
+                ln -sf ${COUPLE_DIR}/hdpara_${_hr_last}.nc ${COUPLE_DIR}/latest_hdpara.nc
+                hd_update_fold_restart
+                return 0
+        fi
+        rm -rf ${_hr_new}; mv ${_hr_new}.inputs ${_hr_new}
+
+        # tool inputs: base + change; mask and base orography are fixed
+        mkdir -p ${_hr_new}/tool_in
+        cdo -s -L -setname,Topo -add ${_hr_d}/present_day_orog_10min.nc \
+                ${_hr_new}/delta.nc ${_hr_new}/tool_in/orography.nc 2>>cdo_stderr_ice2echam
+        ln -sf ${_hr_d}/present_day_orog_10min.nc ${_hr_new}/tool_in/present_day_orog.nc
+        ln -sf ${_hr_d}/lsmask_10min.nc ${_hr_new}/tool_in/lsmask.nc
+        ln -sf ${_hr_new}/glacier.nc ${_hr_new}/tool_in/glacier_mask.nc
+        # singularity binds the directory: links have to point inside it
+        for _hr_f in present_day_orog.nc lsmask.nc glacier_mask.nc; do
+                cp -L ${_hr_new}/tool_in/${_hr_f} ${_hr_new}/tool_in/${_hr_f}.tmp && mv ${_hr_new}/tool_in/${_hr_f}.tmp ${_hr_new}/tool_in/${_hr_f}
+        done
+        if [ ! -s ${_hr_new}/tool_in/orography.nc ]; then
+                echo " !!! river routing: could not build the 10' orography (see cdo_stderr_ice2echam)"
+                echo " S T O P  52"; exit 52
+        fi
+
+        # reference run of the tool on the base orography, once per experiment
+        _hr_base=${_hr_d}/tool_base/hdpara.nc
+        if [ "x${river_routing}" = "xchanged_catchments" ] && [ ! -s ${_hr_base} ]; then
+                echo "                -   DynamicHD reference run (base orography, ICE-5G glaciers)"
+                mkdir -p ${_hr_d}/tool_base_in
+                cp ${_hr_d}/present_day_orog_10min.nc ${_hr_d}/tool_base_in/orography.nc
+                cp ${_hr_d}/present_day_orog_10min.nc ${_hr_d}/tool_base_in/present_day_orog.nc
+                cp ${_hr_d}/lsmask_10min.nc ${_hr_d}/tool_base_in/lsmask.nc
+                cp ${_hr_d}/glacier_ref_10min.nc ${_hr_d}/tool_base_in/glacier_mask.nc
+                if ! hd_update_run_tool ${_hr_d}/tool_base_in ${_hr_d}/tool_base base; then
+                        echo " S T O P  53"; exit 53
+                fi
+                rm -rf ${_hr_d}/tool_base_in
+        fi
+        echo "                -   DynamicHD for ${HD_UPDATE_LABEL}"
+        if ! hd_update_run_tool ${_hr_new}/tool_in ${_hr_new}/tool_out ${HD_UPDATE_LABEL}; then
+                echo " S T O P  53"; exit 53
+        fi
+        rm -rf ${_hr_new}/tool_in
+        [ "x${river_routing}" = "xfull" ] && _hr_base=${_hr_new}/tool_out/hdpara.nc
+
+        _hr_out=${COUPLE_DIR}/hdpara_${HD_UPDATE_LABEL}.nc
+        rm -f ${_hr_out}
+        ( module load python3 >/dev/null 2>&1
+          python3 ${FUNCTION_PATH}/../utils/hd_merge_changed_catchments.py ${river_routing} \
+                ${_hr_d}/hdpara_start.nc ${_hr_base} ${_hr_new}/tool_out/hdpara.nc ${_hr_out} \
+                --report ${_hr_new}/hd_update_report.txt >/dev/null )
+        _hr_rc=$?
+        sed 's/^/                -   /' ${_hr_new}/hd_update_report.txt 2>/dev/null
+        if [ ${_hr_rc} -ne 0 ] || [ ! -s ${_hr_out} ]; then
+                echo " !!! river routing: the new river routing failed its checks (exit ${_hr_rc}, ${_hr_new}/hd_update_report.txt)"
+                rm -f ${_hr_out}
+                echo " S T O P  54"; exit 54
+        fi
+        _hr_last=$(cat ${_hr_d}/last_update 2>/dev/null)
+        echo ${HD_UPDATE_LABEL} > ${_hr_d}/last_update
+        # the inputs of the previous recomputation are no longer compared with
+        # (~36 MB each); the hdpara_<date>.nc files in COUPLE_DIR stay
+        if [ -n "${_hr_last}" ] && [ "x${_hr_last}" != "x${HD_UPDATE_LABEL}" ] && [ -d ${_hr_d}/${_hr_last} ]; then
+                rm -rf ${_hr_d}/${_hr_last}
+        fi
+        ln -sf ${_hr_out} ${COUPLE_DIR}/latest_hdpara.nc
+        echo "                -   latest_hdpara.nc -> $(basename ${_hr_out})"
+        hd_update_fold_restart
+}

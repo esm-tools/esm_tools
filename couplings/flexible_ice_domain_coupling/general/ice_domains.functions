@@ -611,7 +611,8 @@ ice_domain_invalidate_echam_products() {
                       latest_jsbach_init_file.nc \
                       latest_jsbach_restart_file.nc \
                       latest_veg_restart_file.nc \
-                      latest_target_orography.nc ; do
+                      latest_target_orography.nc \
+                      latest_hdpara.nc ; do
                 if [ -e ${COUPLE_DIR}/${_iep_f} ] || [ -L ${COUPLE_DIR}/${_iep_f} ]; then
                         rm -f ${COUPLE_DIR}/${_iep_f}
                 fi

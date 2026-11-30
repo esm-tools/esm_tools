@@ -4,6 +4,8 @@
 # not only to the entry point, so it is sourced here rather than inside a
 # function body.
 . ${FUNCTION_PATH}/../general/ice_domains.functions
+# River routes that follow the ice sheets (river_routing)
+. ${FUNCTION_PATH}/coupling_ice2hd.functions
 #
 # coupling_ice2echam.functions -- ice sheet(s) -> ECHAM6/JSBACH
 #
@@ -81,6 +83,7 @@ ice2echam() {
         if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
                 update_orography_check_options
         fi
+        hd_update_check_options
 
         define_echam_names
 
@@ -208,6 +211,8 @@ ice2echam_global() {
         if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
                 iterative_coupling_ice_echam6_update_orography
         fi
+        # needs the high-resolution orography of this chunk
+        hd_update_river_routing
         #############
         # LA: split "update_glacial_mask" into echam6 and jsbach parts
         if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
@@ -251,12 +256,17 @@ ice2echam_global() {
 
 ## @fn ice2echam_edited_restarts()
 ## The files ice2echam_global edits: the targets of the restart links.
+## With river_routing also the HD restart the next run starts from.
 ice2echam_edited_restarts() {
         for _er_link in ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc \
                         ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc \
                         ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc; do
                 readlink -f ${_er_link}
         done
+        # with river_routing, the HD restart (hd_update_fold_restart)
+        if [ "x${river_routing:-none}" != "xnone" ]; then
+                hd_update_restart_file
+        fi
 }
 
 ## @fn ice2echam_restore_restarts()

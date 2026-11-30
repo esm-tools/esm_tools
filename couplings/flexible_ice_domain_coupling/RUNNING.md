@@ -119,6 +119,7 @@ general:
         - "latest_veg_restart_file.nc"
         - "latest_target_orography.nc"
         - "landice_yearly_mass_loss.out"
+        - "latest_hdpara.nc"            # only with echam.river_routing (section 3b)
 
 echam:
     workflow:
@@ -256,6 +257,71 @@ stops the coupling (exit 49) instead of silently doubling the ice. Present-day
 setups need nothing: `unit.24` passes (greenland_only: 10 of 2031 glacier cells
 > 500 m off, 0.5 %; LGM_glac1d: 1305 of 3292, 40 %) and `OROMEA` is
 bit-identical to before (checked).
+
+### 3b. River routes that follow the ice sheets (`river_routing`)
+
+The HD model routes runoff and the ice sheets' meltwater (`gfw_atmo`) along the
+flow directions of one `hdpara.nc`. With `river_routing` other than `none`,
+`ice2echam` recomputes them at every coupling with DynamicHD (T. Riddick, run
+from a container) from the surface ECHAM gets, and the HD model reads
+`${couple_dir}/latest_hdpara.nc` from the second chunk on
+(`hdmodel.yaml`, `choose_echam.river_routing`).
+
+| key (under `echam:`) | default | effect |
+|---|---|---|
+| `river_routing` | `none` | `none`: the start file all the time. `changed_catchments`: the start file, with every catchment whose routing changed taken from DynamicHD. `full`: DynamicHD's file everywhere, only for start files DynamicHD made (paleo setups) |
+| `river_routing_start_file` | `hdmodel.hdpara_file`, else `<hdmodel input_dir>/hdpara.nc` | the routes the experiment starts with; copied once to `${couple_dir}/hd/hdpara_start.nc`, which stays the reference |
+| `river_routing_min_change` | `50` | recompute only if the surface moved by more than this (m) in a 10' cell, or the glacier mask changed, since the last recomputation; otherwise the last file is kept |
+| `river_routing_sif` | `/work/ab0246/a270077/containers/dynamichd_latest.sif` | the DynamicHD container |
+| `river_routing_singularity_module` | `singularity/3.8.5-gcc-11.2.0` | module that provides `singularity` |
+| `river_routing_tmpdir` | `$TMPDIR`, else `/tmp` | where singularity unpacks the image (~11 GB per call, removed afterwards) |
+| `river_routing_base_orography` | ICE-5G 0k from the container | 10' file with `orog` and `sftgif` (%), the tool's present-day reference |
+
+Needs `update_ice_orography: true` and the high-resolution orography path
+(`oro_lo_res_source: high_res`): the tool gets base orography + the T511 surface
+change, remapped conservatively to its 10' grid, so it sees the same ice sheets
+as ECHAM. Land-sea mask: the start file's `FLAG`, which therefore never
+changes. Glacier mask: PISM's ice (thk > 1 m) inside the domain footprints,
+ICE-5G outside.
+
+`changed_catchments` compares the tool with itself: a reference run on the base
+orography (once per experiment) against the run on the current one. Changed
+cells are those whose direction differs; the replaced region is the union of
+whole catchments of the new routing that contain them, so no loop can form.
+`utils/hd_merge_changed_catchments.py` merges and checks the file (HD's own
+`hydrology_slm_invariants`, plus: every land cell drains to the ocean or a
+sink); a failed check stops the coupling (exit 54).
+
+After each switch, water in reservoir slots the new routes no longer use is
+moved into the active slots of the same cell (`utils/hd_fold_restart.py`), in
+the HD restart the next run starts from. HD never drains a slot above
+`NINT(ARF_N)`. That restart is saved and restored around a rerun like the
+ECHAM/JSBACH restarts.
+
+Not with water isotopes (`with_wiso`): the isotope HD restart is not adapted,
+so the coupling stops (exit 52). Only the last recomputation's inputs are kept
+in `${couple_dir}/hd/` (~36 MB); the `hdpara_<date>.nc` files stay.
+
+Cost: two container calls at the first coupling (reference and current),
+then one per recomputation, about 20 s each with 0.6 GB of memory.
+Exit codes: 52 options or inputs, 53 DynamicHD failed, 54 a check failed, 80 HD
+restart missing. Files: `${couple_dir}/hd/` (static inputs, the tool runs per
+chunk, `hd_update_report.txt`), `${couple_dir}/hdpara_<YYYYMMDD>.nc`.
+
+Offline on `flextest_20261123`, year 3146, PI start file: 11 995 cells with a
+changed direction, 811 catchments, 14.7 million km² replaced (Antarctica and
+Greenland, 2 cells outside the domains), outlets moved for 7 % of the land
+area; checks passed. The tool's present day differs from the PI file on 62 % of
+the land directions (other routing method), which is why `full` is not for the
+PI file.
+
+Coupled test `rivertest_20261129` (copy of `flextest_20261123`, 3140–3142,
+PISM Greenland and Antarctica, `changed_catchments`): routes recomputed before
+3141 and 3142, HD ran on them, the parent's stranded 4.7 million m³ released
+once; river discharge to the ocean (JSBACH stream `*_jsbach`, code 218
+`disch`) within the reference run's interannual range, changed only at the
+moved outlets; a rerun of a coupling gives bit-identical routes and restart.
+The fold's log is `${couple_dir}/hd/hd_fold_restart.log`.
 
 ### Switches read from `jsbach:`
 

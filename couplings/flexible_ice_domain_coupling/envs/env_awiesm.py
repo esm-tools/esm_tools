@@ -124,6 +124,31 @@ def prepare_environment(config):
             "oro_lo_res_reference_file": config["echam"].get("oro_lo_res_reference_file", ""),
             "oro_lo_res_reference_check": config["echam"].get("oro_lo_res_reference_check", "abort"),
             "oro_lo_res_reference_max_frac": config["echam"].get("oro_lo_res_reference_max_frac", 0.05),
+            # river routes that follow the ice sheets (echam/coupling_ice2hd.functions)
+            "river_routing": config["echam"].get("river_routing", "none"),
+            # the routes the experiment starts with: hdmodel.hdpara_file if the
+            # runscript sets one, else the pool's hdpara.nc
+            "HD_UPDATE_START_FILE": config["echam"].get(
+                "river_routing_start_file",
+                config.get("hdmodel", {}).get(
+                    "hdpara_file",
+                    os.path.join(config.get("hdmodel", {}).get("input_dir", ""), "hdpara.nc"),
+                ),
+            ),
+            "HD_UPDATE_SIF": config["echam"].get(
+                "river_routing_sif", "/work/ab0246/a270077/containers/dynamichd_latest.sif"
+            ),
+            "HD_UPDATE_SINGULARITY_MODULE": config["echam"].get(
+                "river_routing_singularity_module", "singularity/3.8.5-gcc-11.2.0"
+            ),
+            "RESTART_DIR_hdmodel": config.get("hdmodel", {}).get(
+                "experiment_restart_out_dir",
+                os.path.join(config["general"].get("experiment_dir", ""), "restart", "hdmodel"),
+            ),
+            "HD_UPDATE_WISO": int(bool(config["general"].get("with_wiso", False))),
+            "HD_UPDATE_TMPDIR": config["echam"].get("river_routing_tmpdir", ""),
+            "HD_UPDATE_BASE_OROGRAPHY": config["echam"].get("river_routing_base_orography", ""),
+            "river_routing_min_change": config["echam"].get("river_routing_min_change", 50),
             "ECHAM_ALBEDO_ON_GLACIERS": config["echam"].get("albedo_on_glaciers", 0.7),
             "ECHAM_GLACIAL_THRESHOLD": config["echam"].get("glacial_threshold", 0.5),
             "paleo_time": config["echam"].get("paleo_time", "pi"),

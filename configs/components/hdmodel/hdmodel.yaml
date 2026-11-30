@@ -83,6 +83,25 @@ hdmodel:
     log_in_work:
             outflow: hd_outflow_*.log # DIBA muss noch rausfinden was * in diesem Fall ist
 
+    # River routes recomputed by the ice sheet coupling (echam.river_routing):
+    # from the second chunk on, the file ice2echam wrote. Add
+    # "latest_hdpara.nc" to general.files_to_wait_for.
+    choose_echam.river_routing:
+            none:
+                    river_routing_active: false
+            "*":
+                    choose_general.iterative_coupling:
+                            True:
+                                    choose_general.chunk_number:
+                                            1:
+                                                    river_routing_active: false
+                                            "*":
+                                                    river_routing_active: true
+                                                    add_input_sources:
+                                                            hdpara: "${general.experiment_couple_dir}/latest_hdpara.nc"
+                            "*":
+                                    river_routing_active: false
+
     choose_hdpara_file:
             "*":
                     add_input_sources:

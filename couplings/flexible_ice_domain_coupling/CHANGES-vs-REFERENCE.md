@@ -530,6 +530,17 @@ you compare against `feat/pism_coupling_clean_up_and_merge` as it stands.
     the restart in/out lists and sets `&icebergs use_icb_iron`. The name differs
     from the namelist key on purpose: a choose on `use_icb_iron` that also sets
     `use_icb_iron` is a cyclic dependency for the parser.
+22. **River routes follow the ice sheets** (`echam.river_routing`, new,
+    default `none`). `ice2echam` recomputes the HD flow directions with DynamicHD
+    from the surface ECHAM gets and hands `latest_hdpara.nc` to the HD model
+    (`hdmodel.yaml`). `changed_catchments` replaces only the catchments whose
+    routing changed, so hand-edited start files keep their routes elsewhere;
+    `full` takes the tool's file. The merged file is checked like HD checks it,
+    and the HD restart's reservoir slots are adapted, so no water is stranded.
+    New: `echam/coupling_ice2hd.functions`, `utils/hd_merge_changed_catchments.py`,
+    `utils/hd_fold_restart.py`; `latest_hdpara.nc` is invalidated with the other
+    `latest_*` links. RUNNING.md §3b. The option is not called `hd_update`:
+    esm_parser takes every key ending in "date" for a date.
 
 ---
 

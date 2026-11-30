@@ -95,6 +95,7 @@ def snapshot_model_source(config, model, version):
     try:
         logger.info(f"Snapshotting source of {model} ({shared_dir} -> {snapshot_dir})")
         shutil.copytree(shared_dir, tmp_snapshot, symlinks=True)
+        _refresh_git_index(tmp_snapshot)
         try:
             os.rename(tmp_snapshot, snapshot_dir)
         except OSError:
@@ -105,6 +106,24 @@ def snapshot_model_source(config, model, version):
         shutil.rmtree(tmp_parent, ignore_errors=True)
 
     return snapshot_dir
+
+
+def _refresh_git_index(path):
+    """Update the git index of a copied checkout at *path*, if it is one.
+
+    Copying changes every file's inode and ctime, so the index no longer
+    matches and each later ``git diff`` (``add_vcs_info``, every segment)
+    re-reads all tracked files. Refreshing once makes those diffs cheap.
+    """
+    if not os.path.isdir(os.path.join(path, ".git")):
+        return
+    # Exit code 1 only means some files differ from HEAD, which is fine here.
+    subprocess.run(
+        ["git", "update-index", "-q", "--refresh"],
+        cwd=path,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def snapshot_model_sources(config):

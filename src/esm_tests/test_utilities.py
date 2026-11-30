@@ -381,6 +381,24 @@ def get_rel_paths_compare_files(info, cfile, v, this_test_dir):
                 num = 0
                 if len(cfiles) == 0:
                     break
+                # ``.run``: take all the ``.run`` files of the first run (compute and
+                # subjobs, e.g. ``<expid>_Tripy_Fesom_<date>.run``). Taking only the
+                # first one after sorting would pick a subjob over ``_compute_``
+                # whenever its name sorts first (uppercase letters sort before
+                # lowercase)
+                if cfile == ".run":
+                    date = f.split("run_")[-1]
+                    first_run_files = [
+                        cf
+                        for cf in cfiles
+                        if os.path.basename(cf).endswith(f"_{date}.run")
+                        and os.path.isfile(cf)
+                        and not os.path.islink(cf)
+                    ]
+                    if first_run_files:
+                        for cf in first_run_files:
+                            subpaths.append(f"{cf_path}/{os.path.basename(cf)}")
+                        break
                 if os.path.islink(
                     f"{user_info['test_dir']}/{cf_path}/{cfiles[num].split('/')[-1]}"
                 ):

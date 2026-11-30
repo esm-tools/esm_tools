@@ -307,14 +307,19 @@ fesom:
             icb_restart: iceberg.restart #.${parent_date!syear}
             icb_restart_ISM: iceberg.restart.ISM
 
+    # List of all calendar years covered by this run (e.g. [1950, 1951, 1952] for a
+    # 3-year run starting in 1950). Used to loop over yearly-split XIOS output.
+    run_years: "$(( list( range( ${start_date!syear}, ${end_date!syear} + 1 ) ) ))"
+
     outdata_sources:
             fesom: "*.fesom.*.nc"
-            fesom_xios: "*.fesom_${start_date!syear}-${end_date!syear}.nc"
-            fesom_reg_xios: "*.fesom.reg_${start_date!syear}-${end_date!syear}.nc"
+            # XIOS output (split_freq="1y"): one entry per calendar year of the run
+            "fesom_xios_[[run_years-->XIOSYEAR]]": "*.fesom_XIOSYEAR-XIOSYEAR.nc"
+            "fesom_reg_xios_[[run_years-->XIOSYEAR]]": "*.fesom.reg_XIOSYEAR-XIOSYEAR.nc"
     outdata_targets:
             fesom: "*.fesom.*.nc"
-            fesom_xios: "*.fesom.${start_date!syear}.nc"
-            fesom_reg_xios: "*.fesom.gr.${start_date!syear}.nc"
+            "fesom_xios_[[run_years-->XIOSYEAR]]": "*.fesom.XIOSYEAR.nc"
+            "fesom_reg_xios_[[run_years-->XIOSYEAR]]": "*.fesom.gr.XIOSYEAR.nc"
 
     choose_with_icb:
             True:
@@ -607,14 +612,17 @@ fesom:
     regrid_3d_output: true
     choose_with_xios:
             true:
-                    # XIOS writes "<var>.fesom_<ystart>-<yend>.nc" into the work
-                    # dir. fesom_xios and fesom_reg_xios file labels account for
-                    # this different name pattern and ensures that the files are
-                    # renamed when copied/moved to the outdata dir with the legacy
-                    # pattern.
+                    # XIOS writes "<var>.fesom_<year>-<year>.nc" (and
+                    # "<var>.fesom.reg_<year>-<year>.nc" for regridded output) into
+                    # the work dir, one file per calendar year (split_freq="1y").
+                    # The fesom_xios_<year> and fesom_reg_xios_<year> file labels
+                    # (one per year in fesom.run_years) rename them to the legacy
+                    # "<var>.fesom.<year>.nc" / "<var>.fesom.gr.<year>.nc" patterns
+                    # when moved to the outdata dir. This covers yearly, sub-yearly
+                    # (name collisions get date-stamped) and multi-year runs.
                     add_outdata_files:
-                            fesom_xios: fesom_xios
-                            fesom_reg_xios: fesom_reg_xios
+                            "fesom_xios_[[run_years-->XIOSYEAR]]": fesom_xios_XIOSYEAR
+                            "fesom_reg_xios_[[run_years-->XIOSYEAR]]": fesom_reg_xios_XIOSYEAR
 
     use_landice_water: False
     choose_general.iterative_coupling:

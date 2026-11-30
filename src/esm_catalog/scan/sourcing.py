@@ -131,6 +131,7 @@ class ComponentPath:
     path: UPath
     stream: Optional[Stream] = None
 
+
 _CONFIG_SUBDIR = "config"
 _LOG_SUBDIR = "log"
 _OUTDATA_SUBDIR = "outdata"
@@ -371,8 +372,9 @@ def _walk_outdata(
     (potentially slow) listing.
     """
     outdata = exp_root / _OUTDATA_SUBDIR
-    if not outdata.exists():
-        return
+    # No existence pre-check here: it would stat() the root just to answer a
+    # question _walk_files already answers for free -- a missing directory
+    # simply yields nothing (see _local_walk_files's OSError handling).
     # The component is the first path segment below outdata/. Split on the
     # outdata boundary rather than slicing by len(base): a walked root may be
     # absolute even when exp_root is relative (e.g. exp_root='.'), and a bare
@@ -408,8 +410,8 @@ def _walk_restart(
     caller (see :func:`restart_files`).
     """
     restart = exp_root / "restart"
-    if not restart.exists():
-        return
+    # No existence pre-check here: see _walk_outdata's note -- a missing
+    # directory simply yields nothing via _local_walk_files's OSError handling.
     marker = "/restart/"
     count = 0
     for root, files in _walk_files(restart):
@@ -525,7 +527,9 @@ def output_files(
             seen_configured.add(key)
             deduped_configured.append(cp)
         candidates = (
-            OutputFile(path=cp.path, component=cp.component, stream=cp.stream, role="data")
+            OutputFile(
+                path=cp.path, component=cp.component, stream=cp.stream, role="data"
+            )
             for cp in chain(
                 (
                     cp
@@ -608,8 +612,11 @@ def restart_files(
             seen.add(key)
             files.append(
                 OutputFile(
-                    path=path, component=target.component, stream="restart",
-                    role="restart", category=target.stream,
+                    path=path,
+                    component=target.component,
+                    stream="restart",
+                    role="restart",
+                    category=target.stream,
                 )
             )
     for cp in _walk_restart(exp_root, on_file):
@@ -619,8 +626,11 @@ def restart_files(
         seen.add(key)
         files.append(
             OutputFile(
-                path=cp.path, component=cp.component, stream="restart",
-                role="restart", category=_category_from_filename(cp.path.name),
+                path=cp.path,
+                component=cp.component,
+                stream="restart",
+                role="restart",
+                category=_category_from_filename(cp.path.name),
             )
         )
     return files

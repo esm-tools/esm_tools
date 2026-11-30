@@ -36,7 +36,7 @@ from pystac.summaries import RangeSummary
 
 from esm_catalog.plugins import hookimpl
 from esm_catalog.registry import Extension
-from esm_catalog.stac_ext import apply_extension
+from esm_catalog.stac_ext import _validator, apply_extension
 
 PaleoDatetime = str
 """An ISO-8601-like geological datetime with an unbounded (optionally negative)
@@ -189,6 +189,9 @@ def add_paleo_collection_extension(
         return
     for key, value in props.items():
         collection.summaries.add(key, [value])
+    apply_extension(collection, Extension.paleo, validate=False)
+    # Validate separately?
+    _validator(Extension.paleo).validate(collection.to_dict())
     year_range = _paleo_year_range(props)
     if year_range is not None:
         collection.summaries.add("paleo:year", year_range)

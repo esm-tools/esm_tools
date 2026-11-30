@@ -180,6 +180,12 @@ def test_reconstruction_runs_git_over_ssh_for_remote_scan(monkeypatch):
         return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    # This test is about the git-over-ssh reconstruction path specifically --
+    # the real snapshot-file check that vcs_by_component runs first would
+    # otherwise hit UPath.exists() on a real sftp:// path, instantiating a
+    # live SSHFileSystem and resolving a hostname that doesn't exist outside
+    # this test (fails with socket.gaierror in a sandboxed/CI environment).
+    monkeypatch.setattr("esm_catalog.vcs.read_vcs_info_initial", lambda em: None)
 
     em = ExperimentMetadata(
         experiment_id="exp1",
@@ -200,6 +206,9 @@ def test_reconstruction_remote_unreachable_note_distinct_from_non_git(monkeypatc
         return subprocess.CompletedProcess(argv, 255, stdout="", stderr="ssh: connect failed")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    # See test_reconstruction_runs_git_over_ssh_for_remote_scan's comment --
+    # same reason this must not let the real snapshot-file check run.
+    monkeypatch.setattr("esm_catalog.vcs.read_vcs_info_initial", lambda em: None)
 
     em = ExperimentMetadata(
         experiment_id="exp1",

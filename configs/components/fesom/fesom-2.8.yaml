@@ -644,6 +644,11 @@ fesom:
     # simulated year raw on CORE3.
     cmip7_3h_output: true
     cmip7_daily_3d_output: false
+    # cmip7_seaice_budget: monthly sea-ice and snow mass budget terms (sidm_*, sisn_*) and
+    # concentration tendencies (sidc_*), plus daily MLD4, the mixed-layer depth with the CMIP
+    # mlotst definition. Needs a FESOM that registers these streams for XIOS; an older build
+    # never sends them.
+    cmip7_seaice_budget: false
     # op20bar_levels: the two 0-based layer indices around 200 dbar, a mesh property set in
     # choose_resolution. Where it is set, the CMIP7 file_def writes daily temp and, with REcoM,
     # O2, pH, CO3, CO3satA, PhyChl, DiaChl, PhyC, DiaC on those two layers

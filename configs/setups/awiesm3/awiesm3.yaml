@@ -494,11 +494,12 @@ general:
             honor_final_date: true
 
         # ------------------------------------------------------------------
-        # v3.5.2: v3.5.1 on new tags (FESOM 2.8.4, OpenIFS 48r1v9, LPJ-GUESS 4.1.19, XIOS
-        # 2.5.6, runoff mapper 1.5; the ice-sheet variant adds dEBM2 1.0 and ismm 4.1.8-awi.2).
-        # FESOM is single precision in all three variants, -cc included (#1242),
+        # v3.5.2: v3.5.1 on new tags (FESOM 2.8.4_seaicebudget, OpenIFS 48r1v9, LPJ-GUESS
+        # 4.1.19, XIOS 2.5.6, runoff mapper 1.5; the ice-sheet variant adds dEBM2 1.0 and ismm
+        # 4.1.8-awi.2). FESOM is single precision in all three variants, -cc included (#1242),
         # and WAM writes through XIOS with the CMIP7 output (oifs section).
-        # Frozen: a later fix is v3.5.3, made from develop again.
+        # Frozen: a later fix is v3.5.3, made from develop again. The one exception is
+        # 2.8.4_seaicebudget, which is 2.8.4 plus output only.
         # ------------------------------------------------------------------
         v3.5.2:
             major_version: v3.5
@@ -1938,16 +1939,18 @@ fesom:
             branch: "2.8.3"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
             meshpart_flag: "-DBUILD_MESHPARTITIONER=ON"
-        # v3.5.2: FESOM 2.8.4, single precision in all three variants: REcoM runs in
-        # real64 views on single-precision tracers (#1242).
+        # v3.5.2: FESOM 2.8.4_seaicebudget, single precision in all three variants: REcoM
+        # runs in real64 views on single-precision tracers (#1242).
         v3.5.2:
-            branch: "2.8.4"
+            branch: "2.8.4_seaicebudget"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
         v3.5.2-cc:
-            branch: "2.8.4"
+            branch: "2.8.4_seaicebudget"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
             # With cmip7_cmor_output the REcoM CMIP7 diagnostics are on (the 200 dbar output
@@ -1957,8 +1960,9 @@ fesom:
                 True:
                     recom_cmip7_diags: true
         v3.5.2-is:
-            branch: "2.8.4"
+            branch: "2.8.4_seaicebudget"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
             meshpart_flag: "-DBUILD_MESHPARTITIONER=ON"
 
     # PISM<->FESOM dynamic-mesh coupling (general.interactive_mesh). couple_in

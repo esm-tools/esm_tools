@@ -3,7 +3,7 @@
 # The forcing comes from general.cmip_experiment; this file holds the parent, the dates and the layout.
 general:
     user: !ENV ${USER}
-    install_esm_tools_branch: 'feat/awiesm3-v3.4-co2'
+    install_esm_tools_branch: 'AWI-ESM3-v3.5.2-CC-LR-CMIP7-esm-hist-flat10'
     setup_name: "awiesm3"
     version: "v3.5.2-cc"
     cmip_experiment: esm-flat10

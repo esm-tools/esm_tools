@@ -242,10 +242,12 @@ def venv_bootstrap(config):
                 "use_venv"
             ]
     if config["general"].get("use_venv", False):
-        if not in_virtualenv():
-            venv_path = pathlib.Path(config["general"]["experiment_dir"]).joinpath(
-                ".venv_esmtools"
-            )
+        venv_path = pathlib.Path(config["general"]["experiment_dir"]).joinpath(
+            ".venv_esmtools"
+        )
+        # Only the experiment's own venv counts: started from any other environment
+        # (a user's venv or conda env), build or reuse it and restart inside it.
+        if pathlib.Path(sys.prefix).resolve() != venv_path.resolve():
             if venv_path.exists():
                 logger.info(f"{venv_path} already exists, reusing...")
                 venv_context = _EnvBuilder(with_pip=True).ensure_directories(venv_path)
@@ -254,9 +256,6 @@ def venv_bootstrap(config):
                     f"Building virtual env, please be patient (this takes about 3 minutes)..."
                 )
                 start_time = datetime.datetime.now()
-                venv_path = pathlib.Path(config["general"]["experiment_dir"]).joinpath(
-                    ".venv_esmtools"
-                )
                 venv_context = _venv_create(venv_path)
                 _run_python_in_venv(
                     venv_context, ["-m", "pip", "-q", "install", "-U", "pip"]

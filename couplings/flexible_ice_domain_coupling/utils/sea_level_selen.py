@@ -225,7 +225,8 @@ def pixel_map(cache_dir, name, lat, lon, pix_lon, pix_lat):
 
 
 def h_af(path):
-    """Ice thickness above flotation (m) and cell area dx*dy, PISM file."""
+    """Ice thickness above flotation (m) and cell area dx*dy, PISM file (same cells as
+    sea_level_barystatic.volume_above_flotation: thicker than PISM's output threshold)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import sea_level_barystatic as bary
     with Dataset(path) as nc:
@@ -237,10 +238,11 @@ def h_af(path):
             sl = np.zeros_like(thk)
         rho_i = bary.pism_constant(nc, ("constants.ice.density", "ice_density"), 910.0)
         rho_w = bary.pism_constant(nc, ("constants.sea_water.density", "sea_water_density"), 1028.0)
+        thin = bary.ice_free_thickness(nc)
         x = np.asarray(nc.variables["x"][:], dtype="f8")
         y = np.asarray(nc.variables["y"][:], dtype="f8")
     depth = np.maximum(sl - topg, 0.0)
-    grounded = (thk > 0.0) & (thk * rho_i / rho_w >= depth)
+    grounded = (thk > thin) & (thk * rho_i / rho_w >= depth)
     haf = np.where(grounded, np.maximum(thk - depth * rho_w / rho_i, 0.0), 0.0)
     area = abs(float(np.mean(np.diff(x)))) * abs(float(np.mean(np.diff(y))))
     return haf, area, rho_i
@@ -511,6 +513,17 @@ def year_length(calendar):
     return 365.2425 * 86400.0
 
 
+def first_chunk_years(ref):
+    """Length in years of the first chunk, from 'coupling_chunk Y-M-D... - Y-M-D...'."""
+    import re
+    dates = re.findall(r"(-?\d+)-(\d\d)-(\d\d)", str(ref.get("coupling_chunk", "")))
+    if len(dates) != 2:
+        raise ValueError("no coupling_chunk dates in sea_level_reference.dat")
+    (y0, m0, d0), (y1, m1, d1) = [tuple(int(v) for v in d) for d in dates]
+    # chunks are whole years, the end date is the last day of the chunk
+    return float(y1 - y0 + 1) + ((m1 - 12) * 31 + (d1 - 31) - (m0 - 1) * 31 - (d0 - 1)) / 372.0
+
+
 def cmd_step(args):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import sea_level_barystatic as bary
@@ -525,7 +538,12 @@ def cmd_step(args):
         name = os.path.basename(os.path.normpath(directory))
         now = bary.read_dat(os.path.join(directory, "ice_sea_level.dat"))
         ref = bary.read_dat(os.path.join(directory, "sea_level_reference.dat"))
-        years = (now["time_end"] - ref["time_start"]) / year_length(now["calendar"])
+        # The start file's time need not be the first chunk's start (PISM
+        # -ys overrides it, e.g. Antarctica's spinup file at year 60013 run
+        # from 61850). Count from the end of the first chunk and add that
+        # chunk's length from its dates.
+        years = (now["time_end"] - ref["time_end"]) / year_length(now["calendar"]) \
+            + first_chunk_years(ref)
         domains.append((name, directory, now, ref, years))
     elapsed = [d[4] for d in domains]
     if max(elapsed) - min(elapsed) > 0.5:

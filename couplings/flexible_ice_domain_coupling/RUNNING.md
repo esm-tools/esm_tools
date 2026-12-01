@@ -548,9 +548,13 @@ change since the start of the coupled run:
     delta_SL = − Σ_domains ΔV_af · ρ_ice / ρ_fresh water / A_ocean
 
 V_af is the grounded ice volume that does not displace sea water. This is
-PISM's own `sea_level_rise_potential` (same formula, densities and ocean area
-3.625e14 m²; equal to 1e-5 m on `flextest_20261123`), summed over every domain.
-So Antarctica sees Greenland's loss and the other way round.
+PISM's own `sea_level_rise_potential`, summed over every domain: same formula,
+densities and ocean area (3.625e14 m²), and the same cells. PISM counts only
+ice thicker than `output.ice_free_thickness_standard` (10 m, read from the
+file's `pism_config`). Without that cut, thin margin ice added about 1 mm on
+Greenland, varying by up to 0.26 mm between couplings. With it, all restarts
+of `sltest_20261130` equal PISM's time series to 1e-14 m. SELEN's load uses
+the same cells. So Antarctica sees Greenland's loss and the other way round.
 
 How it runs:
 - Every domain's `pism2atmosphere` writes V_af of the chunk's input and
@@ -652,6 +656,15 @@ Checked offline:
   SELEN's ocean area against PISM's;
 - a rerun gives the same field;
 - pismr 1.2.1 reads the file.
+
+Coupled test `sltest_20261130` (3140–3142, SELEN every 10 years): the PISM
+side starts the history and reads the field, stage 1 equals the sum of both
+domains, and SELEN steps 1 and 2 (85 s each) give 0.6 % above stage 1. It
+found one bug, fixed since: SELEN took the elapsed time from the start
+file's time. Antarctica's start file is at year 60013 and its first chunk
+at 61850, which gave 1847 years against Greenland's 10 (exit 57). The
+elapsed time now counts from the end of the first chunk plus that chunk's
+length from its dates.
 
 What stays (P8 of the plan):
 - Sea level reaches PISM up to one interval late.

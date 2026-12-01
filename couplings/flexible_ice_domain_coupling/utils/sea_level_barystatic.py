@@ -40,7 +40,7 @@ from netCDF4 import Dataset
 
 DAT_KEYS_FLOAT = ("time_start", "time_end", "vaf_start", "vaf_end", "rho_ice",
                   "rho_sea_water", "rho_fresh_water", "ocean_area", "sea_level_mean_end",
-                  "grounded_area_end")
+                  "grounded_area_end", "ice_free_thickness")
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +141,11 @@ def pism_constant(nc, names, default):
     return float(default)
 
 
+def ice_free_thickness(nc):
+    """PISM's threshold for ice in its diagnostics (sea_level_rise_potential)."""
+    return pism_constant(nc, ("output.ice_free_thickness_standard",), 10.0)
+
+
 def last_record(var):
     data = var[:]
     if "time" in var.dimensions and data.ndim == 3:
@@ -163,7 +168,9 @@ def volume_above_flotation(path):
 
     V_af = sum over grounded cells of dx*dy*max(0, thk - max(0, sl - topg)*rho_w/rho_i),
     sl = PISM's effective_sea_level_elevation if the file has it, else 0.
-    Cell area dx*dy, the area PISM's mass budget uses.
+    Cell area dx*dy, the area PISM's mass budget uses. Only cells thicker than
+    PISM's output.ice_free_thickness_standard (10 m) count, as in PISM's own
+    sea_level_rise_potential, so the two agree.
     """
     with Dataset(path) as nc:
         thk = last_record(nc.variables["thk"])
@@ -180,10 +187,11 @@ def volume_above_flotation(path):
         rho_w = pism_constant(nc, ("constants.sea_water.density", "sea_water_density"), 1028.0)
         rho_f = pism_constant(nc, ("constants.fresh_water.density", "fresh_water_density"), 1000.0)
         area_ocean = pism_constant(nc, ("constants.global_ocean_area",), 3.625e14)
+        thin = ice_free_thickness(nc)
         time, units, calendar = file_time(nc)
     cell_area = abs(float(np.mean(np.diff(x)))) * abs(float(np.mean(np.diff(y))))
     depth = np.maximum(sea_level - topg, 0.0)
-    grounded = (thk > 0.0) & (thk * rho_i / rho_w >= depth)
+    grounded = (thk > thin) & (thk * rho_i / rho_w >= depth)
     above = np.where(grounded, np.maximum(thk - depth * rho_w / rho_i, 0.0), 0.0)
     return {
         "vaf": float(above.sum() * cell_area),
@@ -191,6 +199,7 @@ def volume_above_flotation(path):
         "rho_ice": rho_i, "rho_sea_water": rho_w, "rho_fresh_water": rho_f, "ocean_area": area_ocean,
         "grounded_area": float(grounded.sum() * cell_area),
         "sea_level_mean": float(sea_level[thk > 0.0].mean()) if (thk > 0.0).any() else 0.0,
+        "ice_free_thickness": thin,
     }
 
 
@@ -211,6 +220,7 @@ def cmd_vaf(args):
         "rho_fresh_water": end["rho_fresh_water"],
         "ocean_area": end["ocean_area"],
         "grounded_area_end": end["grounded_area"],
+        "ice_free_thickness": end["ice_free_thickness"],
         "sea_level_mean_end": end["sea_level_mean"],
         "input": os.path.abspath(args.input),
         "restart": os.path.abspath(args.restart),

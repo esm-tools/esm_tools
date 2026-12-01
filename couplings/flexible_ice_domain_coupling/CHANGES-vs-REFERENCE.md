@@ -544,8 +544,10 @@ you compare against `feat/pism_coupling_clean_up_and_merge` as it stands.
 23. **The sea level follows all coupled ice sheets** (`sea_level_coupling`, new,
     default `none`, in the AWI-ESM runscript's `general` and in each domain).
     `global_mean`: `ice2echam` sums the change of the ice volume above
-    flotation of every domain (PISM's `sea_level_rise_potential`) into one
-    barystatic sea level change, and every PISM domain reads it through
+    flotation of every domain (as PISM's `sea_level_rise_potential`: ice
+    thicker than 10 m, but at the fixed sea level of the start of the coupled
+    run, so the coupled sea level does not feed back) into one barystatic
+    sea level change, and every PISM domain reads it through
     `-sea_level constant,delta_sl` (staged by the `pism`, `pism_nh`, `pism_sh`
     component configs). This replaces `sea_level_forcing`, whose file counted
     only the domain's own ice, was written only with monthly extra output, and

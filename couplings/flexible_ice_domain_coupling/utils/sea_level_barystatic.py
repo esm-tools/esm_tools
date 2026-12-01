@@ -231,8 +231,14 @@ def cmd_vaf(args):
     level_file = args.input
     if args.reference and os.path.exists(args.reference):
         ref = read_dat(args.reference)
-        if ref.get("coupling_chunk") != args.chunk and os.path.exists(ref.get("input", "")):
-            level_file = ref["input"]
+        if ref.get("coupling_chunk") != args.chunk:
+            level_file = ref.get("sea_level_of", ref.get("input", ""))
+            if not os.path.exists(level_file):
+                # this chunk's input carries the coupled sea level: using it
+                # would bring the feedback back, so stop instead
+                print("the start of the coupled run (%s, from %s) is not there: cannot take V_af "
+                      "at the start's sea level" % (level_file, args.reference))
+                return 2
     start = volume_above_flotation(args.input, level_file)
     end = volume_above_flotation(args.restart, level_file)
     values = {

@@ -569,7 +569,8 @@ How it runs:
 - Every domain's `pism2atmosphere` writes V_af of the chunk's input and
   restart to `<domain>/ice_sea_level.dat`. The first one is kept as
   `sea_level_reference.dat`, the start of the coupled run.
-- `ice2echam` adds them up after all domains have delivered. It adds one record
+- `ice2echam` adds them up after all domains have delivered, so the coupling
+  needs `ice_to_echam` (otherwise the next couple_in stops with exit 58). It adds one record
   at each domain's own end-of-chunk time to `<domain>/sea_level_history.dat`.
   A rerun replaces its record.
 - `ice2echam` also writes `<domain>/latest_sea_level_forcing.nc` (`delta_SL(time)`,
@@ -698,11 +699,15 @@ With a sea level other than 0:
   is left as it is.
 
 Exit codes:
-- 56: options, a missing SELEN build or Green's functions, or a domain that
-  reads more than the AWI-ESM side computes;
-- 57: a computation failed. For SELEN this includes Green's functions for
-  another step length or fewer steps, and the domains being at different
-  times since the start;
+- 56: options, a missing SELEN build, or Green's functions missing or for
+  another step length, layer count or a lower degree (checked at every
+  coupling, not only at a SELEN step), or a domain that reads more than the
+  AWI-ESM side computes;
+- 57: a computation failed. For SELEN this includes Green's functions with
+  fewer steps than the run needs, and the domains being at different times
+  since the start. On the ice side: the start file of the coupled run (named in
+  `sea_level_reference.dat`) is gone, so V_af cannot be taken at the start's
+  sea level;
 - 58: PISM would start on an old sea level.
 
 Files: `sealevel/coupling_sealevel.functions`, `utils/sea_level_barystatic.py`,

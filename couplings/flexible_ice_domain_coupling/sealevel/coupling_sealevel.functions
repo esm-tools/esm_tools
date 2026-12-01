@@ -244,7 +244,7 @@ sea_level_selen_init_pism_file() {
 ## @fn ice2sealevel_selen_check_options()
 ## AWI-ESM SIDE: SELEN build and Green's functions there, numbers numeric.
 ice2sealevel_selen_check_options() {
-        typeset _sco_bad="" _sco_v
+        typeset _sco_bad="" _sco_v _sco_rc
         SEA_LEVEL_SELEN_GF_DIR=${SEA_LEVEL_SELEN_GF_DIR:-${SEA_LEVEL_SELEN_DIR}/gf/VM5a_dt0.1kyr_n100}
         for _sco_v in sle.exe sha.exe DATA/px-R${SEA_LEVEL_SELEN_RES:-44}.dat \
                       DATA/topo-R${SEA_LEVEL_SELEN_RES:-44}-ETOPO2022.pix; do
@@ -262,6 +262,19 @@ ice2sealevel_selen_check_options() {
         if [ -n "${_sco_bad}" ]; then
                 echo " !!! sea_level_coupling selen: missing or invalid:${_sco_bad}"
                 echo " !!! (general.sea_level_selen_dir, sea_level_selen_gf_dir, RUNNING.md 4a)"
+                echo " S T O P  56"
+                exit 56
+        fi
+        # step length, layers and degree of the Green's functions, now and not
+        # only at the first SELEN step (sea_level_selen_interval years later)
+        _sco_v=$(sea_level_selen_python check-gf --selen-dir ${SEA_LEVEL_SELEN_DIR} \
+                        --gf-dir ${SEA_LEVEL_SELEN_GF_DIR} --cache-dir ${COUPLE_DIR}/${SEA_LEVEL_DIR_NAME} \
+                        --interval ${SEA_LEVEL_SELEN_INTERVAL} --lmax ${SEA_LEVEL_SELEN_LMAX:-128} \
+                        --nv ${SEA_LEVEL_SELEN_NV:-5} 2>&1)
+        _sco_rc=$?
+        echo "${_sco_v}" | sed 's/^/                -   /'
+        if [ ${_sco_rc} -ne 0 ]; then
+                echo " !!! sea_level_coupling selen: the Green's functions do not fit (sea_level_selen_gf_dir)"
                 echo " S T O P  56"
                 exit 56
         fi

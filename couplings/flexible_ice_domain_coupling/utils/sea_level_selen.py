@@ -525,6 +525,34 @@ def first_chunk_years(ref):
     return float(y1 - y0 + 1) + ((m1 - 12) * 31 + (d1 - 31) - (m0 - 1) * 31 - (d0 - 1)) / 372.0
 
 
+def gf_mismatch(args):
+    """5 (with a message) if the Green's functions do not fit the options."""
+    nmax, gf_lmax = gf_steps(args.gf_dir)
+    gf_dt, gf_nv = gf_config(args.gf_dir)
+    if gf_dt is not None and abs(gf_dt * 1000.0 - args.interval) > 1e-6:
+        print("the Green's functions in %s are for %g-year steps, the SELEN interval is %g years"
+              % (args.gf_dir, gf_dt * 1000.0, args.interval))
+        return 5
+    if gf_nv is not None and gf_nv != args.nv:
+        print("the Green's functions in %s have %d mantle layers, not %d" % (args.gf_dir, gf_nv, args.nv))
+        return 5
+    if gf_lmax < args.lmax:
+        print("Green's functions in %s go to degree %d < LMAX %d" % (args.gf_dir, gf_lmax, args.lmax))
+        return 5
+    return 0
+
+
+def cmd_check_gf(args):
+    """At the start of every coupling: the Green's functions fit the options,
+    so a mismatch stops the run now and not at the first SELEN step."""
+    rc = gf_mismatch(args)
+    if rc == 0:
+        nmax, _ = gf_steps(args.gf_dir)
+        print("Green's functions %s: %g-year steps, %d steps (%g years)"
+              % (args.gf_dir, args.interval, nmax, nmax * args.interval))
+    return rc
+
+
 def cmd_step(args):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import sea_level_barystatic as bary
@@ -557,18 +585,10 @@ def cmd_step(args):
         print("%.2f years since the start: no SELEN step (every %g years)" % (elapsed, args.interval))
         return 0
 
-    nmax, gf_lmax = gf_steps(args.gf_dir)
-    gf_dt, gf_nv = gf_config(args.gf_dir)
-    if gf_dt is not None and abs(gf_dt * 1000.0 - args.interval) > 1e-6:
-        print("the Green's functions in %s are for %g-year steps, the SELEN interval is %g years"
-              % (args.gf_dir, gf_dt * 1000.0, args.interval))
-        return 5
-    if gf_nv is not None and gf_nv != args.nv:
-        print("the Green's functions in %s have %d mantle layers, not %d" % (args.gf_dir, gf_nv, args.nv))
-        return 5
-    if gf_lmax < args.lmax:
-        print("Green's functions in %s go to degree %d < LMAX %d" % (args.gf_dir, gf_lmax, args.lmax))
-        return 5
+    rc = gf_mismatch(args)
+    if rc:
+        return rc
+    nmax, _ = gf_steps(args.gf_dir)
     if k > nmax:
         print("step %d is beyond the %d steps of the Green's functions in %s" % (k, nmax, args.gf_dir))
         return 5
@@ -691,6 +711,11 @@ def main(argv=None):
     p.add_argument("--forcing-name", default="latest_sea_level_forcing_2d.nc")
     p.add_argument("--report")
     p.set_defaults(func=cmd_step)
+
+    p = sub.add_parser("check-gf")
+    selen_options(p)
+    p.add_argument("--interval", type=float, default=100.0, help="years per SELEN step")
+    p.set_defaults(func=cmd_check_gf)
 
     p = sub.add_parser("init-pism")
     p.add_argument("input")

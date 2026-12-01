@@ -101,6 +101,9 @@ fesom:
             climate_data_dir: "${pool_dir}/FESOM2/hydrography/"
             forcing_data_dir: "${pool_dir}/FESOM2/forcing/"
             mesh_base_dir: "${pool_dir}/FESOM2/meshes/"
+            # transient tracer table, see with_transit_tracers below
+            transit_input_file: "${computer.pool_directories.pool}/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1.txt"
+            transit_length: 173
 
     setup_dir: "${model_dir}"
     bin_dir: "${setup_dir}/bin"
@@ -485,11 +488,10 @@ fesom:
     # Is it a branchoff experiment?
     branchoff: "$(( ${lresume} and ${general.run_number}==1 ))"
     choose_branchoff:
-            # Makes sure the <units>new in the namelist make an earlier date than that of
-            # of the clock to avoid cold starts for branching off experiments
+            # fesom.clock decides restart; yearnew only sets yearinit, the transit table's start year
             true:
                     daynew: "${startday}"
-                    yearnew: "$(( ${initial_date!syear} - 1 ))"
+                    yearnew: "${initial_date!syear}"
             false:
                     daynew: "${initial_date!sdoy}"
                     yearnew: "${initial_date!syear}"
@@ -655,9 +657,7 @@ fesom:
     # zero for CFC-12 and SF6, so both tracers stay zero. true (historical, scenarios): yearly
     # NH/SH values from transit_input_file, row transit_start_index for the first year of the
     # experiment (ti_transit = year - first year + transit_start_index), transit_length rows.
-    # read_transit_input skips 22 header lines; the albedo copy of the table
-    # (/albedo/work/projects/p_plioMIP3_prod/tracer_forcing/Table_CO2_isoC_CFCs1112_SF6.txt)
-    # has 15 header lines and ends in 2015, so it cannot be used as it is.
+    # read_transit_input skips 22 header lines. Albedo: table v25.08.1, 173 rows (1850-2022).
     # Both tracers are required restart variables (io_restart.F90 def_node_var): before the
     # first leg with transit on, add zero sf6.nc and cfc12.nc to the oce restart directory with
     # utils/fesom_add_zero_tracer_restart.py, or FESOM aborts reading the restart.

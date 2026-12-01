@@ -24,7 +24,7 @@ fesom:
     transit_anthro: false
 ```
 
-For historical and scenario runs set `transit_anthro: true` and `transit_input_file` to a table with the 22 header lines `read_transit_input` (mod_transit.F90) skips. The copy on albedo, `/albedo/work/projects/p_plioMIP3_prod/tracer_forcing/Table_CO2_isoC_CFCs1112_SF6.txt`, has 15 header lines and ends in 2015, so it does not fit as it is.
+For historical and scenario runs set `transit_anthro: true`; on albedo the table defaults to `/albedo/pool/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1.txt` (1850-2022).
 
 Both tracers are required restart variables. Before the first leg with `with_transit_tracers: true`, add zero restart fields to the oce restart directory that leg reads, for example:
 

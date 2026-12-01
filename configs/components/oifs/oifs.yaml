@@ -131,6 +131,7 @@ oifs:
     - 48r1v6
     - 48r1v7
     - 48r1v8
+    - 48r1v9
     - 48r1-develop
     - 48r1-foci5
 
@@ -471,6 +472,18 @@ oifs:
         # tracer starts at the namelist value instead of zero. Since 2026-10-27 also ECE_CPL_EMIS_CO2
         # (CMIP7 CO2 emissions from the emissions reader, off by default).
         branch: '48r1v8'
+        comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16 --openifs-only --without-double-precision --install; nohup chmod -R ${source_code_permissions} . >/dev/null 2>&1 & git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS"
+        clean_command: rm -rf build install
+        executable: OpenIFS
+        git-repository:  https://git.smhi.se/jan.streffing/oifs48r1.1.git
+        install_bins: install/bin/OpenIFS
+        destination: oifs-48r1
+        with_xios: false
+        major_version: 48r1
+        co2_veg_emis_nml: namcompo_emis_co2_veg_fco2.nml
+      48r1v9:
+        # awiesm3 v3.5.2: 48r1v8 + ECE_EMIS_CO2_RESTART_WITHOUT, ECE_CO2_RESET_ON_RESTART (14108cf)
+        branch: '48r1v9'
         comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16 --openifs-only --without-double-precision --install; nohup chmod -R ${source_code_permissions} . >/dev/null 2>&1 & git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS"
         clean_command: rm -rf build install
         executable: OpenIFS

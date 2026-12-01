@@ -1,5 +1,5 @@
-# AWI-ESM3 v3.5.2 cc-LR CMIP7 esm-flat10, 1850-1949, branched from esm-piControl at the end of 3344.
-# Extend final_date for a longer run: the emission file covers 1850-2149.
+# AWI-ESM3 v3.5.2 cc-LR CMIP7 esm-flat10, 1850-1999, branched from esm-piControl at the end of 3344.
+# The emission file covers 1850-2149; zec and cdr branch at the end of 1949.
 # The forcing comes from general.cmip_experiment; this file holds the parent, the dates and the layout.
 general:
     user: !ENV ${USER}
@@ -11,7 +11,7 @@ general:
     account: !ENV ${ESM_ACCOUNT}
     compute_time: "08:00:00"
     initial_date: "1850-01-01"
-    final_date: "1950-01-01"
+    final_date: "2000-01-01"
     base_dir: "/albedo/work/projects/p_awiesm3_cmip7/${user}/runtime/${general.setup_name}-${general.version}/"
     nday: 0
     nmonth: 0

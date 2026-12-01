@@ -1,4 +1,4 @@
-# AWI-ESM3 v3.5.2 cc-LR CMIP7 esm-flat10, 1850-1999, branched from esm-piControl at the end of 3344.
+# AWI-ESM3 v3.5.2 cc-LR CMIP7 esm-flat10, 1850-1999, branched from esm-piControl at the end of 3249 (100 years after its start).
 # The emission file covers 1850-2149; zec and cdr branch at the end of 1949.
 # The forcing comes from general.cmip_experiment; this file holds the parent, the dates and the layout.
 general:
@@ -21,7 +21,7 @@ general:
     use_venv: true
     pre_run_commands: "ulimit -n 262144 || ulimit -n 65535 || true; export ESM_ACCOUNT=$(sshare -U -n -P -u $USER -o FairShare,Account | sort -t'|' -k1,1nr | head -1 | cut -d'|' -f2)"
     branch_parent_dir: "/albedo/work/projects/p_awiesm3_cmip7/lahajd001/runtime/awiesm3-v3.5.2-cc/AWI-ESM3-CC-LR-CMIP7-esm-piControl"
-    branch_parent_leg: "33400101-33441231"
+    branch_parent_leg: "32450101-32491231"
 
 computer:
     qos: "boost"
@@ -49,18 +49,18 @@ fesom:
     restart_first: ${general.nyear}
     lresume: true
     ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-piControl"
-    ini_parent_date: "3344-12-31"
+    ini_parent_date: "3249-12-31"
     ini_restart_dir: "${general.branch_parent_dir}/restart/fesom/"
     recom_cold_start: false
     # {"rate_gt_yr": target_gt_yr of the parent's last budget in couple/icb_ledger.json}
-    icb_init_rate_file: "/albedo/work/projects/p_awiesm3_cmip7/branch_inputs/esm-piControl_33441231/iceberg_rate_init.json"
+    icb_init_rate_file: "/albedo/work/projects/p_awiesm3_cmip7/branch_inputs/esm-piControl_32491231/iceberg_rate_init.json"
     choose_general.run_number:
         1:
             icb_restart_ism: "${ini_restart_dir}/iceberg.restart.ISM_${general.branch_parent_leg}"
             add_restart_in_sources:
-                par_oce_restart: "${ini_restart_dir}/fesom.3345-01-01.oce.restart/*.nc"
-                par_ice_restart: "${ini_restart_dir}/fesom.3345-01-01.ice.restart/*.nc"
-                par_bio_restart: "${ini_restart_dir}/fesom.3345-01-01.bio.restart/*.nc"
+                par_oce_restart: "${ini_restart_dir}/fesom.3250-01-01.oce.restart/*.nc"
+                par_ice_restart: "${ini_restart_dir}/fesom.3250-01-01.ice.restart/*.nc"
+                par_bio_restart: "${ini_restart_dir}/fesom.3250-01-01.bio.restart/*.nc"
                 icb_restart: "${ini_restart_dir}/iceberg.restart_${general.branch_parent_leg}"
                 icb_restart_ISM: "${ini_restart_dir}/iceberg.restart.ISM_${general.branch_parent_leg}"
     add_namelist_changes:
@@ -83,12 +83,12 @@ lpj_guess:
     omp_num_threads: 2
     lresume: true
     ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-piControl"
-    ini_parent_date: "3344-12-31"
+    ini_parent_date: "3249-12-31"
     ini_restart_dir: "${general.branch_parent_dir}/restart/lpj_guess/"
     choose_general.run_number:
         1:
             restart_in_sources:
-                state: "${ini_restart_dir}/lpjg_state_3345/*"
+                state: "${ini_restart_dir}/lpjg_state_3250/*"
             restart_in_in_work:
                 state: lpjg_state_${initial_date!syear}/*
             add_input_sources:
@@ -114,7 +114,7 @@ oifs:
     omp_num_threads: 4
     lresume: true
     ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-piControl"
-    ini_parent_date: "3344-12-31T23:00:00"
+    ini_parent_date: "3249-12-31T23:00:00"
     ini_restart_dir: "${general.branch_parent_dir}/restart/oifs/"
     # new calendar: the parent's last leg relabelled to 1845-1849
     ini_pseudo_initial_date: "1845-01-01"
@@ -125,7 +125,7 @@ oasis3mct:
     lresume: true
     time_step: 3600
     ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-piControl"
-    ini_parent_date: "3344-12-31"
+    ini_parent_date: "3249-12-31"
     ini_restart_dir: "${general.branch_parent_dir}/restart/oasis3mct/"
     choose_general.run_number:
         1:

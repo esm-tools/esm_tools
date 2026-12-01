@@ -19,7 +19,7 @@ general:
     clean_old_rundirs_keep_every: 10
     use_venv: true
     pre_run_commands: "ulimit -n 262144 || ulimit -n 65535 || true; export ESM_ACCOUNT=$(sshare -U -n -P -u $USER -o FairShare,Account | sort -t'|' -k1,1nr | head -1 | cut -d'|' -f2)"
-    branch_parent_dir: "/albedo/work/projects/p_awiesm3_cmip7/jstreffi/runtime/awiesm3-v3.5.2-cc/AWI-ESM3-CC-LR-CMIP7-esm-flat10"
+    branch_parent_dir: "/albedo/work/projects/p_awiesm3_cmip7/${user}/runtime/${general.setup_name}-${general.version}/AWI-ESM3-CC-LR-CMIP7-esm-flat10"
     branch_parent_leg: "19450101-19491231"
 
 computer:

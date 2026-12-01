@@ -9,10 +9,11 @@
 #   global_mean  stage 1: the barystatic change, one number for the whole
 #                ocean, -sum(Delta V_af) * rho_ice / rho_fresh_water / A_ocean
 #                (PISM's sea_level_rise_potential, summed over the domains,
-#                against the start of the coupled run)
+#                against the start of the coupled run, at the start's fixed
+#                sea level so that the coupled sea level does not feed back)
 #   selen        stage 2: the sea surface change on each PISM grid from SELEN
-#                (gravitation, deformation, rotation); see
-#                coupling_sealevel_selen.functions
+#                (gravitation, deformation, rotation); see the stage 2
+#                section below and utils/sea_level_selen.py
 #
 # Who does what
 #   ice side, couple_out  (pism2atmosphere)  sea_level_write_vaf
@@ -28,7 +29,8 @@
 #       first chunk: delta_SL = 0 at the time of the PISM input; later chunks:
 #       the history must reach the input's time, else stop (58).
 #   PISM                  component config, sea_level_coupling:
-#       -sea_level constant,delta_sl -ocean_delta_sl_file latest_sea_level_forcing.nc
+#       global_mean  -sea_level constant,delta_sl -ocean_delta_sl_file latest_sea_level_forcing.nc
+#       selen        -sea_level constant,delta_sl_2d -ocean.delta_sl_2d.file latest_sea_level_forcing_2d.nc
 #
 # Exit codes: 56 options, 57 computation failed, 58 PISM would start on an
 # old sea level.

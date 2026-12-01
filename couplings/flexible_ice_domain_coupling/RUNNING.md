@@ -552,9 +552,18 @@ PISM's own `sea_level_rise_potential`, summed over every domain: same formula,
 densities and ocean area (3.625e14 m²), and the same cells. PISM counts only
 ice thicker than `output.ice_free_thickness_standard` (10 m, read from the
 file's `pism_config`). Without that cut, thin margin ice added about 1 mm on
-Greenland, varying by up to 0.26 mm between couplings. With it, all restarts
-of `sltest_20261130` equal PISM's time series to 1e-14 m. SELEN's load uses
-the same cells. So Antarctica sees Greenland's loss and the other way round.
+Greenland, varying by up to 0.26 mm between couplings. So Antarctica sees
+Greenland's loss and the other way round.
+
+V_af is taken at the fixed sea level of the start of the coupled run (that of
+the reference input), not at the coupled sea level PISM runs with. A sea
+level change alone moves no ice, so it must not count. PISM's
+`sea_level_rise_potential` uses the current sea level, and that would feed
+back: a uniform rise δ over Antarctica's 5.9e12 m² of marine-based ice books
+another 1.7 % of δ. With SELEN's local fall near Antarctica it booked
+−0.55 mm by year 30 of `sltest_20261130` (1.2 % of the signal). While the
+coupled sea level is 0, V_af equals PISM's time series to 1e-14 m.
+SELEN's load uses the same cells and the same fixed sea level.
 
 How it runs:
 - Every domain's `pism2atmosphere` writes V_af of the chunk's input and
@@ -664,7 +673,10 @@ found one bug, fixed since: SELEN took the elapsed time from the start
 file's time. Antarctica's start file is at year 60013 and its first chunk
 at 61850, which gave 1847 years against Greenland's 10 (exit 57). The
 elapsed time now counts from the end of the first chunk plus that chunk's
-length from its dates.
+length from its dates. Replayed offline with the current code (fixed sea
+level, 10 m cut) on the run's restarts: stage 1 equals an independent
+recomputation to 1e-6 m in each domain, and SELEN is 0.54–0.57 % above stage
+1 at steps 1–3.
 
 What stays (P8 of the plan):
 - Sea level reaches PISM up to one interval late.

@@ -6,8 +6,13 @@ Stage 1 of the sea-level coupling: one number for the whole ocean,
 where V_af is the ice volume that does not displace sea water ("above
 flotation") and Delta is taken against the state at the start of the coupled
 run. This is PISM's own sea_level_rise_potential (same V_af, same densities and
-ocean area, checked on flextest_20261123 to 1e-5 m), summed over every ice sheet,
-so Antarctica sees Greenland's loss and the other way round. Every PISM domain
+ocean area, and the same cells: thicker than PISM's
+output.ice_free_thickness_standard), summed over every ice sheet, so
+Antarctica sees Greenland's loss and the other way round. V_af is taken at the
+fixed sea level of the start of the coupled run (the reference input), not at
+the coupled sea level PISM runs with: a sea level change alone moves no ice
+and must not count as a contribution (no feedback). While the coupled sea
+level is 0 this equals PISM's sea_level_rise_potential (to 1e-14 m). Every PISM domain
 gets the sum through PISM's sea level modifier
     -sea_level constant,delta_sl -ocean_delta_sl_file latest_sea_level_forcing.nc
 (a time series of delta_SL in m on the domain's own time axis).
@@ -163,24 +168,38 @@ def file_time(nc):
             getattr(var, "calendar", "365_day"))
 
 
-def volume_above_flotation(path):
+def file_sea_level(nc, shape):
+    """PISM's sea level in an open file (effective_sea_level_elevation), else 0."""
+    for name in ("effective_sea_level_elevation", "sea_level"):
+        if name in nc.variables:
+            field = last_record(nc.variables[name])
+            if field.shape == shape:
+                return field
+    return np.zeros(shape)
+
+
+def reference_sea_level(path, shape):
+    """The fixed sea level V_af is taken at: that of the reference input."""
+    if not path:
+        return None
+    with Dataset(path) as nc:
+        return file_sea_level(nc, shape)
+
+
+def volume_above_flotation(path, sea_level_file=None):
     """V_af (m3), the time, grounded area and the mean sea level PISM used.
 
     V_af = sum over grounded cells of dx*dy*max(0, thk - max(0, sl - topg)*rho_w/rho_i),
-    sl = PISM's effective_sea_level_elevation if the file has it, else 0.
-    Cell area dx*dy, the area PISM's mass budget uses. Only cells thicker than
-    PISM's output.ice_free_thickness_standard (10 m) count, as in PISM's own
-    sea_level_rise_potential, so the two agree.
+    sl = the sea level of sea_level_file (the start of the coupled run, fixed),
+    or of `path` itself without it. A coupled sea level change alone thus does
+    not change V_af. Cell area dx*dy, the area PISM's mass budget uses. Only
+    cells thicker than PISM's output.ice_free_thickness_standard (10 m) count,
+    as in PISM's own sea_level_rise_potential.
     """
     with Dataset(path) as nc:
         thk = last_record(nc.variables["thk"])
         topg = last_record(nc.variables["topg"])
-        if "effective_sea_level_elevation" in nc.variables:
-            sea_level = last_record(nc.variables["effective_sea_level_elevation"])
-        elif "sea_level" in nc.variables:
-            sea_level = last_record(nc.variables["sea_level"])
-        else:
-            sea_level = np.zeros_like(thk)
+        own_sea_level = file_sea_level(nc, thk.shape)
         x = np.asarray(nc.variables["x"][:], dtype="f8")
         y = np.asarray(nc.variables["y"][:], dtype="f8")
         rho_i = pism_constant(nc, ("constants.ice.density", "ice_density"), 910.0)
@@ -189,6 +208,9 @@ def volume_above_flotation(path):
         area_ocean = pism_constant(nc, ("constants.global_ocean_area",), 3.625e14)
         thin = ice_free_thickness(nc)
         time, units, calendar = file_time(nc)
+    sea_level = reference_sea_level(sea_level_file, thk.shape)
+    if sea_level is None:
+        sea_level = own_sea_level
     cell_area = abs(float(np.mean(np.diff(x)))) * abs(float(np.mean(np.diff(y))))
     depth = np.maximum(sea_level - topg, 0.0)
     grounded = (thk > thin) & (thk * rho_i / rho_w >= depth)
@@ -198,14 +220,21 @@ def volume_above_flotation(path):
         "time": time, "units": units, "calendar": calendar,
         "rho_ice": rho_i, "rho_sea_water": rho_w, "rho_fresh_water": rho_f, "ocean_area": area_ocean,
         "grounded_area": float(grounded.sum() * cell_area),
-        "sea_level_mean": float(sea_level[thk > 0.0].mean()) if (thk > 0.0).any() else 0.0,
+        "sea_level_mean": float(own_sea_level[thk > 0.0].mean()) if (thk > 0.0).any() else 0.0,
         "ice_free_thickness": thin,
     }
 
 
 def cmd_vaf(args):
-    start = volume_above_flotation(args.input)
-    end = volume_above_flotation(args.restart)
+    # V_af at the sea level of the start of the coupled run: the reference's
+    # input, or this chunk's input when it becomes (or is rerun as) the reference
+    level_file = args.input
+    if args.reference and os.path.exists(args.reference):
+        ref = read_dat(args.reference)
+        if ref.get("coupling_chunk") != args.chunk and os.path.exists(ref.get("input", "")):
+            level_file = ref["input"]
+    start = volume_above_flotation(args.input, level_file)
+    end = volume_above_flotation(args.restart, level_file)
     values = {
         "coupling_chunk_number": int(args.chunk_number),
         "coupling_chunk": args.chunk,
@@ -224,6 +253,7 @@ def cmd_vaf(args):
         "sea_level_mean_end": end["sea_level_mean"],
         "input": os.path.abspath(args.input),
         "restart": os.path.abspath(args.restart),
+        "sea_level_of": os.path.abspath(level_file),
     }
     write_dat(args.out, values, "ice volume above flotation (m3) of this chunk, sea_level_barystatic.py vaf")
     if args.reference:

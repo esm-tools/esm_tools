@@ -224,23 +224,24 @@ def pixel_map(cache_dir, name, lat, lon, pix_lon, pix_lat):
     return index
 
 
-def h_af(path):
-    """Ice thickness above flotation (m) and cell area dx*dy, PISM file (same cells as
-    sea_level_barystatic.volume_above_flotation: thicker than PISM's output threshold)."""
+def h_af(path, sea_level_file=None):
+    """Ice thickness above flotation (m), cell area dx*dy and rho_ice, PISM file.
+    Same cells and the same fixed sea level (that of sea_level_file, the start
+    of the coupled run) as sea_level_barystatic.volume_above_flotation."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import sea_level_barystatic as bary
     with Dataset(path) as nc:
         thk = bary.last_record(nc.variables["thk"])
         topg = bary.last_record(nc.variables["topg"])
-        if "effective_sea_level_elevation" in nc.variables:
-            sl = bary.last_record(nc.variables["effective_sea_level_elevation"])
-        else:
-            sl = np.zeros_like(thk)
+        sl = bary.file_sea_level(nc, thk.shape)
         rho_i = bary.pism_constant(nc, ("constants.ice.density", "ice_density"), 910.0)
         rho_w = bary.pism_constant(nc, ("constants.sea_water.density", "sea_water_density"), 1028.0)
         thin = bary.ice_free_thickness(nc)
         x = np.asarray(nc.variables["x"][:], dtype="f8")
         y = np.asarray(nc.variables["y"][:], dtype="f8")
+    fixed = bary.reference_sea_level(sea_level_file, thk.shape)
+    if fixed is not None:
+        sl = fixed
     depth = np.maximum(sl - topg, 0.0)
     grounded = (thk > thin) & (thk * rho_i / rho_w >= depth)
     haf = np.where(grounded, np.maximum(thk - depth * rho_w / rho_i, 0.0), 0.0)
@@ -248,9 +249,9 @@ def h_af(path):
     return haf, area, rho_i
 
 
-def pixel_load(path, index, npix):
+def pixel_load(path, index, npix, sea_level_file=None):
     """h_af of a PISM file summed onto the pixels, as SELEN ice (RHOI) in m."""
-    haf, area, rho_i = h_af(path)
+    haf, area, rho_i = h_af(path, sea_level_file)
     pix_area = 4.0 * np.pi * ERAD ** 2 / npix
     load = np.bincount(index.ravel(), weights=(haf * area).ravel(), minlength=npix)
     return load / pix_area * rho_i / RHOI_SELEN, float((haf * area).sum() * rho_i)
@@ -592,13 +593,18 @@ def cmd_step(args):
         lat_lon_file = now["restart"]
         _, _, lat, lon = pism_grid(lat_lon_file)
         index = pixel_map(args.cache_dir, name, lat, lon, pix_lon, pix_lat)
-        ref_path = os.path.join(args.cache_dir, "selen_ref_%s.npy" % name)
+        # reference load at the start, cached under the reference's identity
+        # (a rerun of the first coupling or another code version gets its own)
+        level_file = now.get("sea_level_of", ref["input"])
+        tag = hashlib.sha1(("%s|%s|%s|%s" % (ref["input"], ref.get("coupling_chunk"), level_file,
+                                             now.get("ice_free_thickness", ""))).encode()).hexdigest()[:12]
+        ref_path = os.path.join(args.cache_dir, "selen_ref_%s_%s.npy" % (name, tag))
         if os.path.exists(ref_path):
             ref_load = np.load(ref_path)
         else:
-            ref_load, _ = pixel_load(ref["input"], index, npix)
+            ref_load, _ = pixel_load(ref["input"], index, npix, level_file)
             np.save(ref_path, ref_load)
-        load, mass = pixel_load(now["restart"], index, npix)
+        load, mass = pixel_load(now["restart"], index, npix, level_file)
         step += load - ref_load
         info[name] = {"restart": now["restart"], "time_end": now["time_end"]}
     dh = np.vstack([dh, step[None, :]])
@@ -628,12 +634,18 @@ def cmd_step(args):
     for line in lines:
         print("  N on " + line)
     if args.report:
-        new = not os.path.exists(args.report)
-        with open(args.report, "a") as handle:
-            if new:
-                handle.write("# step years S_ave_m S_equ_m N_degree0_m seconds  per domain: min max mean of N\n")
+        kept = []
+        if os.path.exists(args.report):
+            with open(args.report) as handle:
+                # a rerun of a step replaces its line
+                kept = [line for line in handle
+                        if not line.startswith("#") and line.split()[:1] != [str(k)]]
+        with open(args.report + ".tmp", "w") as handle:
+            handle.write("# step years S_ave_m S_equ_m N_degree0_m seconds  per domain: min max mean of N\n")
+            handle.writelines(kept)
             handle.write("%d %g %+.6f %+.6f %+.6f %.0f  %s\n" % (
                 k, k * args.interval, sav[-1, 3], sav[-1, 1], float(n_k[0].real), seconds, "  ".join(lines)))
+        os.replace(args.report + ".tmp", args.report)
     return 0
 
 

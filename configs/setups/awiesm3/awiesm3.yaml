@@ -620,7 +620,7 @@ oifs:
         "v3.4":
             with_xios: true
             build_type: 'release'
-            comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
+            comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
                 --openifs-only --without-double-precision --with-cplng2 --with-oifs-xios
                 --build-type=${build_type} --install;
                 git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS;
@@ -641,7 +641,7 @@ oifs:
         "v3.5":
             with_xios: true
             build_type: 'release'
-            comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
+            comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
                 --openifs-only --without-double-precision --with-cplng2 --with-oifs-xios
                 --build-type=${build_type} --install;
                 git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS;

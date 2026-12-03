@@ -730,6 +730,7 @@ class batch_system:
                     form=9, givenph=False, givenpm=False, givenps=False
                 )
                 observe_call = (
+                    f'LD_LIBRARY_PATH="$LD_LIBRARY_PATH:{sys.base_prefix}/lib" '
                     f'esm_runscripts {config["general"]["scriptname"]} '
                     f'-e {config["general"]["expid"]} -t observe_{cluster} '
                     f'-p ${{process}} -s {rundate} -r {config["general"]["run_number"]}'

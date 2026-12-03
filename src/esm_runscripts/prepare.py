@@ -1,4 +1,5 @@
 import copy
+import glob
 import os
 import sys
 
@@ -556,6 +557,10 @@ def add_vcs_info(config):
     It is also stored on ``config["general"]["vcs_info"]``, so that it ends
     up in ``finished_config.yaml`` as well.
 
+    If no model's binaries (``bin_sources``) changed in size or modification
+    time since the previous run, the models' VCS info of that run is reused
+    instead of running the git commands again.
+
     Parameters
     ----------
     config : dict
@@ -570,10 +575,18 @@ def add_vcs_info(config):
     initial_vcs_info_file = f"{config['general']['experiment_log_dir']}/{config['general']['expid']}_vcs_info_initial.yaml"
     logger.debug("Experiment information is being stored for usage under:")
     logger.debug(f">>> {exp_vcs_info_file}")
+    last_vcs_info_file = f"{config['general']['experiment_log_dir']}/{config['general']['expid']}_vcs_info_last.yaml"
+    last_vcs_info = _read_last_vcs_info(last_vcs_info_file)
+    # plain str: config values carry provenance
+    all_models = [str(model) for model in config.get("general", {}).get("models", [])]
+    bins = _bin_fingerprint(config, all_models)
+    binaries_unchanged = bool(bins) and last_vcs_info.get("bins") == bins
     vcs_versions = {}
-    all_models = config.get("general", {}).get("models", [])
     for model in all_models:
-        model = str(model)  # plain str: config values carry provenance
+        if binaries_unchanged and model in last_vcs_info.get("vcs", {}):
+            logger.debug(f"Binaries unchanged, reusing the VCS info of {model}")
+            vcs_versions[model] = last_vcs_info["vcs"][model]
+            continue
         logger.debug(f"Locating {model}")
         try:
             model_dir = config[model]["model_dir"]
@@ -609,8 +622,36 @@ def add_vcs_info(config):
         with open(initial_vcs_info_file, "w") as f:
             yaml.safe_dump(vcs_versions, f)
 
+    with open(last_vcs_info_file, "w") as f:
+        yaml.safe_dump({"bins": bins, "vcs": vcs_versions}, f)
+
     config["general"]["vcs_info"] = vcs_versions
     return config
+
+
+def _bin_fingerprint(config, models):
+    """Size and modification time of the ``bin_sources`` files of all *models*.
+
+    Keyed by model and category, not file name, as binaries are renamed when
+    copied into the experiment.
+    """
+    fingerprint = {}
+    for model in models:
+        for category, path in config.get(model, {}).get("bin_sources", {}).items():
+            stats = [os.stat(file) for file in glob.glob(str(path))]
+            if stats:
+                fingerprint[f"{model}/{category}"] = sorted(
+                    [stat.st_size, int(stat.st_mtime)] for stat in stats
+                )
+    return fingerprint
+
+
+def _read_last_vcs_info(path):
+    """The binaries and VCS info recorded by the previous run, or ``{}``."""
+    if not os.path.isfile(path):
+        return {}
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
 
 
 def check_vcs_info_against_last_run(config):

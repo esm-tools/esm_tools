@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from typing import NamedTuple
 
@@ -169,3 +170,67 @@ def test_allow_vcs_differences_bypasses_check(vcs_fixture):
 
     # Should not raise.
     prepare.check_vcs_info_against_last_run(next_config)
+
+
+@pytest.fixture
+def count_git_calls(monkeypatch):
+    """Record each path ``get_all_git_info`` is called for, still running the real one."""
+    calls = []
+    real = prepare.helpers.get_all_git_info
+
+    def counting(path):
+        calls.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(prepare.helpers, "get_all_git_info", counting)
+    return calls
+
+
+@pytest.fixture
+def binary(tmp_path, vcs_fixture):
+    """An echam binary listed in ``bin_sources``."""
+    path = tmp_path / "model_codes" / "bin" / "echam6.x"
+    path.parent.mkdir(parents=True)
+    path.write_text("v1")
+    vcs_fixture.config["echam"]["bin_sources"] = {"bin": str(path)}
+    return path
+
+
+def test_unchanged_binaries_skip_git(vcs_fixture, binary, count_git_calls):
+    """Same binaries as the previous run: the models' VCS info is reused."""
+    first = _run_segment(vcs_fixture.config, 1, vcs_fixture.run1_log_dir)
+    second = _run_segment(vcs_fixture.config, 2, vcs_fixture.run2_log_dir)
+
+    assert count_git_calls.count(str(vcs_fixture.snapshot_dir)) == 1
+    assert second["general"]["vcs_info"] == first["general"]["vcs_info"]
+
+
+def test_changed_binaries_rerun_git(vcs_fixture, binary, count_git_calls):
+    """A rebuilt binary (different size) triggers the git commands again."""
+    _run_segment(vcs_fixture.config, 1, vcs_fixture.run1_log_dir)
+    binary.write_text("rebuilt")
+    _run_segment(vcs_fixture.config, 2, vcs_fixture.run2_log_dir)
+
+    assert count_git_calls.count(str(vcs_fixture.snapshot_dir)) == 2
+
+
+def test_renamed_copy_of_binaries_counts_as_unchanged(
+    vcs_fixture, binary, tmp_path, count_git_calls
+):
+    """The experiment's renamed copy (same size and time) is the same binary."""
+    _run_segment(vcs_fixture.config, 1, vcs_fixture.run1_log_dir)
+    copy = tmp_path / "exp" / "bin" / "echam" / "echam6"
+    copy.parent.mkdir(parents=True)
+    shutil.copy2(binary, copy)
+    vcs_fixture.config["echam"]["bin_sources"] = {"bin": str(copy)}
+    _run_segment(vcs_fixture.config, 2, vcs_fixture.run2_log_dir)
+
+    assert count_git_calls.count(str(vcs_fixture.snapshot_dir)) == 1
+
+
+def test_no_binaries_always_run_git(vcs_fixture, count_git_calls):
+    """Without ``bin_sources`` nothing can be compared, so git always runs."""
+    _run_segment(vcs_fixture.config, 1, vcs_fixture.run1_log_dir)
+    _run_segment(vcs_fixture.config, 2, vcs_fixture.run2_log_dir)
+
+    assert count_git_calls.count(str(vcs_fixture.snapshot_dir)) == 2

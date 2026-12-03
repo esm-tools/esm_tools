@@ -11,6 +11,7 @@ import esm_parser
 import esm_utilities
 from esm_calendar import Calendar, Date
 from esm_plugin_manager import install_missing_plugins
+from esm_tools import __version__ as esm_tools_version
 from esm_tools import user_error, user_note
 
 from . import batch_system, helpers
@@ -607,7 +608,7 @@ def add_vcs_info(config):
         if helpers.is_git_repo(esm_tools_repo):
             vcs_versions["esm_tools"] = helpers.get_all_git_info(esm_tools_repo)
         else:  # installed as a package, not from a git checkout
-            vcs_versions["esm_tools"] = "Not a git-controlled model!"
+            vcs_versions["esm_tools"] = {"version": esm_tools_version}
     else:
         # FIXME(PG): This should absolutely never happen. The error message could use a better wording though...
         user_error(

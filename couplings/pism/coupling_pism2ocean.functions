@@ -32,8 +32,10 @@ function pism2ocean {
     #CHUNK_DATE_TAG_awicm="${CHUNK_START_DATE_awicm}-${CHUNK_END_DATE_awicm}"
 
 #TODO Get the right file names for the forcing/extra and restart/output file names
-    PISM_FORCING_EXTRA_FILE=../outdata/pism/${EXP_ID}_pismr_extra_${CHUNK_DATE_TAG_pism}.nc
-    PISM_RESTART_OUTPUT_FILE=../restart/pism/${EXP_ID}_pismr_out_${CHUNK_DATE_TAG_pism}.nc
+    # The component directory is named after the ice domain instance
+    # ("pism", "pism_nh", "pism_gris", ...), so it must not be hard coded.
+    PISM_FORCING_EXTRA_FILE=${OUTPUT_DIR_pism:-../outdata/${ICE_DOMAIN:-pism}}/${EXP_ID}_pismr_extra_${CHUNK_DATE_TAG_pism}.nc
+    PISM_RESTART_OUTPUT_FILE=${RESTART_DIR_pism:-../restart/${ICE_DOMAIN:-pism}}/${EXP_ID}_pismr_out_${CHUNK_DATE_TAG_pism}.nc
     COMBINED_OUTPUT=ice_file_at_ocean.combined.nc
 
     # TODO Are these sensible choices?
@@ -217,21 +219,32 @@ function iterative_coupling_pism_ocean_prepare_ocean_iceberg_pdf_forcing {
 function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
     # iceberg coupling LA
     #latest_pism_output=${OUTPUT_DIR_pism}/${EXP_ID}_${EXE_pism}_extra_${YR0_pism}${M0_pism}${D0_pism}-${END_YEAR_pism}${END_MONTH_pism}${END_DAY_pism}.nc
-    if [[ -f ${OUTPUT_DIR_pism}/latest_ex_file_pism.nc ]]; then
-        pism_discharge_file=${OUTPUT_DIR_pism}/latest_ex_file_pism.nc
-    elif [[ -f ${SPINUP_FILE_pism} ]]; then
-        pism_discharge_file=${SPINUP_FILE_pism}
+    # Only the calving that pism2atmosphere took out of this domain's mass
+    # loss (generate_iceberg_discharge, written with iceberg_coupling only)
+    # may be seeded as icebergs. Without it the calving stays in the mass
+    # loss, and seeding PISM's raw discharge (or the spin-up file's) as well
+    # would put it into the ocean twice.
+    pism_discharge_file=${ICE_COUPLE_DIR}/iceberg_discharge.nc
+
+    # Remove last year's file first: if no new one is made below, a stale file
+    # must not stay in place to be seeded as icebergs a second time.
+    rm -f ${ICE_COUPLE_DIR}/latest_discharge.nc
+
+    if [[ ! -f ${pism_discharge_file} ]]; then
+        echo " *   domain ${ICE_DOMAIN}: no iceberg_coupling (no iceberg_discharge.nc), no icebergs seeded"
+        return 0
     fi
 
     echo " * generating latest_discharge.nc"
     echo "PISM_DISCHARGE_FILE: ${pism_discharge_file}"
 
     cdo -timmean -selname,tendency_of_ice_amount_due_to_discharge \
-        -setgrid,${COUPLE_DIR}/ice.griddes ${pism_discharge_file} ${COUPLE_DIR}/latest_discharge.nc
+        -setgrid,${ICE_COUPLE_DIR}/ice.griddes ${pism_discharge_file} ${ICE_COUPLE_DIR}/latest_discharge.nc \
+        || { echo " * ERROR: cdo failed to create ${ICE_COUPLE_DIR}/latest_discharge.nc"; exit 42; }
 
     #cdo mulc,${CHUNK_SIZE_pism_standalone} \
     #        -timmean -selname,tendency_of_ice_amount_due_to_discharge \
-    #        -setgrid,${COUPLE_DIR}/ice.griddes ${pism_discharge_file} ${COUPLE_DIR}/latest_discharge.nc
+    #        -setgrid,${ICE_COUPLE_DIR}/ice.griddes ${pism_discharge_file} ${ICE_COUPLE_DIR}/latest_discharge.nc
 
 #    wc -l ../icb/iceberg.restart.ISM | awk '{ print $1 }' > ../icb/num_non_melted_icb_file
 #    use_icesheet_coupling=1
@@ -613,6 +626,15 @@ function iterative_coupling_pism_ocean_prepare_combine_forcings {
 	    -a coordinates,x,d,, \
 	    -a coordinates,y,d,, \
 	    ${COMBINED_OUTPUT}
+    fi
+
+    # Hand the combined forcing over to the ocean side. ice2fesom picks it up
+    # as ${COUPLE_DIR}/<ice domain>/ice_file_at_ocean.combined.nc and reduces
+    # the domains there. Without this the file only ever existed in this
+    # component's work directory.
+    if [ -f ${COMBINED_OUTPUT} ] && [ "x${ICE_COUPLE_DIR}" != "x" ] ; then
+	cp -f ${COMBINED_OUTPUT} ${ICE_COUPLE_DIR}/$(basename ${COMBINED_OUTPUT})
+	echo " *   delivered $(basename ${COMBINED_OUTPUT}) to ${ICE_COUPLE_DIR}"
     fi
 
     unset cdo_task_list _file1 _file2

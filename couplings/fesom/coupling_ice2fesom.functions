@@ -1,11 +1,42 @@
 #!/bin/ksh
 
+# The ice domain registry has to be available to every function in this file,
+# not only to the entry point, so it is sourced here rather than inside a
+# function body.
+. ${FUNCTION_PATH}/../general/ice_domains.functions
+#
+# coupling_ice2fesom.functions -- ice sheet(s) -> FESOM
+#
+# ---------------------------------------------------------------------------
+# What is per domain and what is global
+# ---------------------------------------------------------------------------
+# FESOM has one mesh, one iceberg discharge file and one freshwater hosing
+# number, but any number of ice domains feed into them. Like on the ECHAM side
+# the work is therefore split:
+#
+#   ice2fesom_regrid_domain   per domain: remap that domain's
+#                             ice_file_at_ocean.combined.nc (PISM grid) onto
+#                             the FESOM grid.
+#   ice2fesom_reduce          combine the per-domain FESOM-grid forcings into
+#                             the single file FESOM reads. Fluxes and geometry
+#                             are added, masks are combined with 'max'.
+#
+# The iceberg discharge and the hosing correction are likewise computed per
+# domain and then aggregated (see ice2fesom_prepare_iceberg_discharge and
+# distribute_total_discharge_over_ocean).
+# ---------------------------------------------------------------------------
+
 function ice2fesom {
     echo " *** S T A R T I N G    ice2fesom ***)"
 
     . ${FUNCTION_PATH}/../general/general_lists.functions
     . ${FUNCTION_PATH}/../general/coupling_general.functions
+    . ${FUNCTION_PATH}/../general/ice_domains.functions
     . ${FUNCTION_PATH}/../pism/coupling_ocean2pism.functions
+
+    ice_domain_report
+    # every domain's ice_file_for_atmosphere.nc is from this coupling
+    ice_domain_check_fresh
 
     echo "ICE_TO_FESOM=${ICE_TO_FESOM:-0}"
     if [[ "x$ICE_TO_FESOM" == "x0" ]]; then
@@ -84,30 +115,31 @@ function ice2fesom {
 
     if [[ "x${FESOM_PREP_ICEBERG_DISCHARGE:-0}" == "x1" ]]; then
         echo " *   Iceberg discharge file preparation (use_icebergs)"
-        iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing
+        ice2fesom_prepare_iceberg_discharge
     fi
 
     #
-    # ice2fesom: remap combined PISM ocean file to FESOM grid (requires pism2ocean; PISM_TO_OCEAN=1 in env_pism)
+    # ice2fesom: remap the combined PISM ocean file of every ice domain to the
+    # FESOM grid (requires pism2ocean; PISM_TO_OCEAN=1 in env_ice.py) and then
+    # reduce the domains into the single file FESOM reads.
     #
     CHUNK_DATE_TAG_awicm="${CHUNK_START_DATE_fesom}-${CHUNK_END_DATE_fesom}"
 
     INTERPOL_TYPE_OCE=${INTERPOL_TYPE_OCE:-"dis"} #Standard=dis : "bil" "con" "dis" "nn"
 
-    WEIGHTS_ICE2OCE=${WEIGHTS_ICE2OCE:-weights_ice2oce.${INTERPOL_TYPE_OCE}.nc}
+    WEIGHTS_ICE2OCE_BASE=${WEIGHTS_ICE2OCE_BASE:-weights_ice2oce.${INTERPOL_TYPE_OCE}}
     GRIDDES_OCE=${GRIDDES_OCE:-ocean.griddes}
     OCEAN_PISM_FORCING_FILE="pism_forcing4ocean_verXXXX.${INTERPOL_TYPE_OCE}.${CHUNK_DATE_TAG_awicm}.nc"
-    COMBINED_OUTPUT=${COUPLE_DIR}/ice_file_at_ocean.combined.nc
 
-    if [[ ! -f "${COMBINED_OUTPUT}" ]]; then
-        echo " *   No ${COMBINED_OUTPUT} — skip PISM→FESOM regrid (pism couple_out / pism2ocean must produce this file)."
+    if ! ice2fesom_any_domain_has ice_file_at_ocean.combined.nc ; then
+        echo " *   No ice_file_at_ocean.combined.nc in any ice domain — skip PISM→FESOM regrid"
+        echo "     (pism couple_out / pism2ocean must produce this file per domain)."
         echo "     ...ice2fesom finished (submesh/restart placeholders only)."
         return 0
     fi
 
     iterative_coupling_ice_fesom_ocean_names
 
-    read_names ice fesom
     save_griddes ocean
 
     NOCOLOR='\033[0m'
@@ -115,25 +147,12 @@ function ice2fesom {
 
     echo "Grid method (ocean) : ${iter_coup_regrid_method_ice2oce}"
     echo -e "   --> Grid method >>> ${GREEN}${iter_coup_regrid_method_ice2oce}${NOCOLOR} <<< ocean"
-    case $iter_coup_regrid_method_ice2oce in
-        "INTERPOLATE"|"REMAP")
-            iterative_coupling_ice_ocean_regrid_interpolate
-            ;;
-        "EXTRAPOLATE")
-            iterative_coupling_ice_ocean_regrid_interpolate
-            iterative_coupling_ice_ocean_regrid_extrapolate
-            ;;
-        "NONE")
-	    # Ocean and ice sheet grid are identical !!
-	    INTERPOL_TYPE_OCE=none
-            iterative_coupling_ice_ocean_regrid_none
-            ;;
-        *)
-            echo " UNKNOWN regrid method selected!"
-	    echo "   Known: INTERPOLATE = REMAP, EXTRAPOLATE, NONE"
-	    echo " S T O P   2"
-            exit 2
-    esac
+
+    # Per domain: PISM grid -> FESOM grid
+    ice_domain_foreach ice2fesom_regrid_domain
+
+    # Reduce the domains and give the result its final FESOM variable names
+    ice2fesom_reduce
 
     for file in ${cleanup_list} ; do test -f $file && rm $file ; done
     unset cleanup_list file
@@ -142,6 +161,209 @@ function ice2fesom {
     echo "     ...done."
 }
 
+## @fn ice2fesom_any_domain_has()
+## Call: ice2fesom_any_domain_has BASENAME
+function ice2fesom_any_domain_has {
+    typeset _d
+    for _d in $(ice_domain_list); do
+        [ -f "$(ice_domain_couple_dir "${_d}")/$1" ] && return 0
+    done
+    return 1
+}
+
+## @fn ice2fesom_regrid_domain()
+## PER DOMAIN. Remap one ice domain's combined ocean forcing onto the FESOM
+## grid. The result stays in that domain's couple directory; combining the
+## domains is ice2fesom_reduce's job.
+function ice2fesom_regrid_domain {
+    ice_domain_require_selected ice2fesom_regrid_domain
+
+    COMBINED_OUTPUT=${ICE_COUPLE_DIR}/ice_file_at_ocean.combined.nc
+    if [[ ! -f "${COMBINED_OUTPUT}" ]]; then
+        echo " *   domain ${ICE_DOMAIN}: no ${COMBINED_OUTPUT}, skipped"
+        return 0
+    fi
+
+    # Remapping weights depend on the ice grid, so they are per domain too.
+    WEIGHTS_ICE2OCE=${WEIGHTS_ICE2OCE_BASE}.$(ice_domain_sanitize "${ICE_DOMAIN}").nc
+
+    # Names of the ice variables are read from the domain's own name file.
+    read_names ice fesom
+
+    case $iter_coup_regrid_method_ice2oce in
+        "INTERPOLATE"|"REMAP")
+            iterative_coupling_ice_ocean_regrid_interpolate
+            ;;
+        "EXTRAPOLATE")
+            iterative_coupling_ice_ocean_regrid_interpolate
+            iterative_coupling_ice_ocean_regrid_extrapolate
+            ;;
+        *)
+            # (NONE, "grids are identical", was removed: a PISM grid never is
+            # FESOM's mesh.)
+            echo " UNKNOWN regrid method selected!"
+	    echo "   Known: INTERPOLATE = REMAP, EXTRAPOLATE"
+	    echo " S T O P   2"
+            exit 2
+    esac
+
+    # Park this domain's FESOM-grid forcing where the reduction can find it.
+    mv -f ice_file_at_ocean.${INTERPOL_TYPE_OCE}.nc \
+        ${ICE_COUPLE_DIR}/ice_file_at_ocean.on_fesom_grid.nc
+}
+
+## @fn ice2fesom_reduce()
+## GLOBAL. Combine the FESOM-grid forcing of all ice domains into one file and
+## apply the final FESOM variable names.
+##
+## All domains are on the same (FESOM) grid here, so the reduction is a plain
+## field operation: masks with 'max', everything else (fresh water flux, heat
+## flux, temperature gradient, shelf geometry) with 'add'. Each domain is zero
+## outside its own footprint, so for domains that do not overlap this is exact.
+function ice2fesom_reduce {
+    ICE_OCEAN_MASK_VARS=${ICE_OCEAN_MASK_VARS:-'(mask|_mask$|^mask)'}
+
+    # ${fesom_name_*} for the final renaming.
+    read_names ice fesom
+
+    ice_domain_reduce_by_varclass ice_file_at_ocean.on_fesom_grid.nc \
+        ${COUPLE_DIR}/ice_file_at_ocean.${INTERPOL_TYPE_OCE}.nc \
+        "${ICE_OCEAN_MASK_VARS}" || return 1
+
+    # iterative_coupling_ice_fesom_rename_vars works on the file name relative
+    # to the working directory. ice2fesom cd's into ${COUPLE_DIR}, so the two
+    # are usually the same file -- only copy when they are not.
+    if [ ! ${COUPLE_DIR}/ice_file_at_ocean.${INTERPOL_TYPE_OCE}.nc \
+         -ef ice_file_at_ocean.${INTERPOL_TYPE_OCE}.nc ] 2>/dev/null; then
+        cp -f ${COUPLE_DIR}/ice_file_at_ocean.${INTERPOL_TYPE_OCE}.nc \
+            ice_file_at_ocean.${INTERPOL_TYPE_OCE}.nc
+    fi
+
+    iterative_coupling_ice_fesom_rename_vars
+}
+
+## @fn ice2fesom_prepare_iceberg_discharge()
+## GLOBAL. Produce the iceberg discharge that the FESOM iceberg module reads.
+##
+## FESOM can be configured either way, and both reference setups exist:
+##
+##   * one discharge file per ice domain -- AWI-ESM 2.6 style, the runscript
+##     lists them, e.g.
+##         disch_file:
+##             - "${general.experiment_couple_dir}/pism_sh/latest_discharge.nc"
+##             - "${general.experiment_couple_dir}/pism_nh/latest_discharge.nc"
+##     Each domain keeps its own native ice grid, which is what the iceberg
+##     module wants (it also gets a matching basin_file and domain per entry).
+##
+##   * a single ${COUPLE_DIR}/latest_discharge.nc -- AWI-ESM 2.1/2.5 style,
+##     the default of the fesom-2.5/2.6 configs.
+##
+## The per-domain files are therefore always written. The merged single file is
+## written in addition when ICE_DISCHARGE_MERGE=1, which defaults to 1 for a
+## single ice domain (there the merge is just a pass-through, so the old
+## behaviour is preserved exactly) and to 0 for several domains (there FESOM is
+## expected to be given the list).
+##
+## Merging several domains needs a common grid, because their native ice grids
+## differ: ICE_DISCHARGE_TARGET_GRID names it (any cdo grid description, e.g.
+## "T63grid").
+function ice2fesom_prepare_iceberg_discharge {
+    ice_domain_foreach iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing
+
+    typeset _icb_n=$(ice_domain_count)
+    typeset _icb_merge=${ICE_DISCHARGE_MERGE:-}
+    if [ "x${_icb_merge}" = "x" ]; then
+        if [ "${_icb_n}" -gt 1 ]; then _icb_merge=0 ; else _icb_merge=1 ; fi
+    fi
+
+    if [ "x${_icb_merge}" != "x1" ]; then
+        echo " *   ${_icb_n} ice domain(s) delivered their own latest_discharge.nc:"
+        typeset _icb_d
+        for _icb_d in $(ice_domain_list); do
+            echo "     - $(ice_domain_couple_dir "${_icb_d}")/latest_discharge.nc"
+        done
+        echo "     List these in the FESOM runscript as disch_file (with a matching"
+        echo "     basin_file / domain entry each), or set"
+        echo "     ICE_DISCHARGE_MERGE=1 to get one combined file instead."
+        typeset _icb_expect=""
+        for _icb_d in $(ice_domain_list); do
+            [ -f "$(ice_domain_couple_dir "${_icb_d}")/latest_discharge.nc" ] \
+                && _icb_expect="${_icb_expect} $(ice_domain_couple_dir "${_icb_d}")/latest_discharge.nc"
+        done
+        ice2fesom_check_disch_files "${_icb_expect}"
+        unset _icb_n _icb_merge _icb_d _icb_expect
+        return 0
+    fi
+
+    # With one ice domain the discharge keeps its native ice grid -- that is
+    # what FESOM's iceberg module has always been given, and remapping it would
+    # be a silent change of behaviour. Only when several domains have to be
+    # summed is a common grid needed.
+    typeset _icb_grid=""
+    if [ "${_icb_n}" -gt 1 ]; then
+        if [ "x${ICE_DISCHARGE_TARGET_GRID}" = "x" ]; then
+            echo " !!! ICE_DISCHARGE_MERGE=1 asks for one combined latest_discharge.nc,"
+            echo " !!! but the ${_icb_n} ice domains are on different grids."
+            echo " !!! Set ICE_DISCHARGE_TARGET_GRID (e.g. T63grid), or drop the merge"
+            echo " !!! and list the per-domain files as disch_file instead."
+            echo " S T O P  73"
+            exit 73
+        fi
+        _icb_grid=${ICE_DISCHARGE_TARGET_GRID}
+        echo " *   summing the iceberg discharge of ${_icb_n} ice domains on ${_icb_grid}"
+    fi
+
+    if ice_domain_reduce latest_discharge.nc ${COUPLE_DIR}/latest_discharge.nc \
+        add "${_icb_grid}" "${ICE_DISCHARGE_REMAP:-remapcon2}"; then
+        ice2fesom_check_disch_files "${COUPLE_DIR}/latest_discharge.nc"
+    else
+        ice2fesom_check_disch_files ""
+    fi
+    unset _icb_grid _icb_n _icb_merge
+}
+
+## @fn ice2fesom_check_disch_files()
+## Call: ice2fesom_check_disch_files "EXPECTED_FILES"
+## FESOM's iceberg plugin (fesom_icb_pism) seeds icebergs from the files in
+## the runscript's disch_file. They have to be exactly the discharge files
+## made here: a domain with iceberg_coupling that is missing from the list has
+## its calving taken out of the mass loss but never seeded (lost), and a file
+## no domain wrote this chunk (no iceberg_coupling, a typo, an old path) is
+## missing or stale. The plugin itself already checks that basin_file and
+## domain match disch_file in length.
+## disch_file comes from env_awiesm.py (FESOM_DISCH_FILES, comma separated); it is not set in
+## the first chunk, where FESOM reads ini_disch_file, and the check is skipped.
+## Stops with exit 76.
+ice2fesom_check_disch_files() {
+        typeset _cd_expect _cd_given _cd_f _cd_missing="" _cd_extra=""
+        if [ -z "${FESOM_DISCH_FILES}" ]; then
+                echo " *   FESOM's disch_file not known here (first chunk?), not checked"
+                return 0
+        fi
+        # compare normalised paths (the runscript paths often carry "//")
+        _cd_expect=" $(for _cd_f in $1; do echo ${_cd_f} | tr -s /; done | sort -u | tr '\n' ' ')"
+        # comma separated (env_awiesm.fesom_disch_files); spaces tolerated
+        _cd_given=" $(for _cd_f in $(echo "${FESOM_DISCH_FILES}" | tr ',' ' '); do echo ${_cd_f} | tr -s /; done | sort -u | tr '\n' ' ')"
+        for _cd_f in ${_cd_expect}; do
+                case "${_cd_given}" in *" ${_cd_f} "*) ;; *) _cd_missing="${_cd_missing} ${_cd_f}" ;; esac
+        done
+        for _cd_f in ${_cd_given}; do
+                case "${_cd_expect}" in *" ${_cd_f} "*) ;; *) _cd_extra="${_cd_extra} ${_cd_f}" ;; esac
+        done
+        if [ -z "${_cd_missing}${_cd_extra}" ]; then
+                echo " *   FESOM's disch_file matches the ice domains with iceberg_coupling"
+                return 0
+        fi
+        echo ""
+        echo " !!! FESOM's disch_file does not match the discharge files made for icebergs."
+        [ -n "${_cd_missing}" ] && echo " !!!   made but not in disch_file (calving would be lost):${_cd_missing}"
+        [ -n "${_cd_extra}" ] && echo " !!!   in disch_file but not made this chunk (missing or stale):${_cd_extra}"
+        echo " !!! disch_file lists the latest_discharge.nc of every ice domain with"
+        echo " !!! iceberg_coupling (ICE_DISCHARGE_MERGE=0), or only"
+        echo " !!! \${general.experiment_couple_dir}/latest_discharge.nc (ICE_DISCHARGE_MERGE=1)."
+        echo " S T O P  76"
+        exit 76
+}
 
 ## Wet/dry mesh — Python/R utils and templates under coupling_CIS_wetdry/utils/wetdry/ (from gen_wetdry_v2).
 ##   Cutting/partition steps are implemented in this file; utils/ holds submesh_mapping.py, modify_nodhn.py, templates.
@@ -230,7 +452,7 @@ function iterative_coupling_ice_fesom_wetdry_submesh_cutting {
     cp -r "$qglb/global" "$subd/" || return 1
 
     typeset _use_pism_nodhn=0
-    typeset _cut_nc="${WETDRY_PISM_CUT_NC:-${COUPLE_DIR}/ice_file_at_ocean.combined.nc}"
+    typeset _cut_nc="${WETDRY_PISM_CUT_NC:-$(wetdry_resolve_cut_nc)}"
     if [[ "${WETDRY_USE_PISM_SHELF_NODHN:-1}" != "0" ]]; then
         if [[ -f "$_cut_nc" ]]; then
             _use_pism_nodhn=1
@@ -495,7 +717,7 @@ function iterative_coupling_ice_fesom_generate_submesh {
     typeset wutils="${WETDRY_UTILS:-${FUNCTION_PATH}/../utils/wetdry}"
 
     echo " ========== FESOM wetdry: cutting → mapping → depth_from_map → cavity_min_layers → partition =========="
-    echo " PISM wetdry fields: ${COUPLE_DIR}/ice_ocean_wet_mask.nc ${COUPLE_DIR}/ice_shelf_base_geometry.nc ${COUPLE_DIR}/ice_shelf_base_level.nc"
+    echo " PISM wetdry cut fields: $(wetdry_resolve_cut_nc)"
     echo " WETDRY_UTILS=$wutils  WETDRY_CHUNK_TAG=${WETDRY_CHUNK_TAG:-?}"
 
     if [[ ! -f "${wutils}/submesh_mapping.py" ]] || [[ ! -f "${wutils}/submesh_partition/namelist.config" ]] || [[ ! -f "${wutils}/submesh_partition/gen_mesh_cst.R" ]]; then
@@ -779,18 +1001,6 @@ function iterative_coupling_ice_ocean_regrid_extrapolate {
 }
 
 
-function iterative_coupling_ice_ocean_regrid_none {
-    echo " *   Grid-identical GCM forcing (no interpolation)..."
-
-    test_file_or_exit ${COMBINED_OUTPUT} 10
-
-    mv ${COMBINED_OUTPUT} \
-	ice_file_at_ocean.${INTERPOL_TYPE_OCE}.nc
-
-    cleanup_list="${cleanup_list} $(pwd)/${COMBINED_OUTPUT}"
-}
-
-
 function iterative_coupling_ice_fesom_rename_vars {
     echo " *   Set final FESOM variable names..."
 
@@ -813,62 +1023,371 @@ function iterative_coupling_ice_fesom_rename_vars {
 ########################################################################
 # Lars Ackermann 07.09.2020
 ########################################################################
+## PER DOMAIN. Every ice domain with iceberg_coupling writes its own
+## latest_discharge.nc on its own grid, from the calving pism2atmosphere took
+## out of its mass loss; ice2fesom_prepare_iceberg_discharge sums them
+## afterwards or hands them to FESOM one by one.
 function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
-    # iceberg coupling LA
-    #latest_pism_output=${OUTPUT_DIR_pism}/${EXP_ID}_${EXE_pism}_extra_${YR0_pism}${M0_pism}${D0_pism}-${END_YEAR_pism}${END_MONTH_pism}${END_DAY_pism}.nc
+    ice_domain_require_selected iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing
 
-    counter=0
-    COUNT_MAX=12
-    while [ ${counter} -lt ${COUNT_MAX} ]
-    do
-        echo "          * inside while loop "
-        if [ -f ${COUPLE_DIR}/../outdata/pism/latest_ex_file_pism.nc ]; then
-            break
-        fi
+    # Only the calving that pism2atmosphere took out of this domain's mass
+    # loss (generate_iceberg_discharge, written with iceberg_coupling only)
+    # may be seeded as icebergs. A domain without iceberg_coupling keeps its
+    # calving in the mass loss and gets no icebergs; seeding PISM's raw
+    # discharge (or the spin-up file's) for it would count the calving twice.
+    pism_discharge_file=${ICE_COUPLE_DIR}/iceberg_discharge.nc
 
-        echo; echo "        * File ${COUPLE_DIR}/../outdata/pism/latest_ex_file_pism.nc not found. Waiting for 10 seconds ..."
-        sleep 10
-        counter=$((counter+1))
-    done
+    # Remove last year's file first: if no new one is made below, a stale file
+    # must not stay in place to be seeded (or merged) a second time.
+    # ice2fesom_prepare_iceberg_discharge skips domains without the file.
+    rm -f ${ICE_COUPLE_DIR}/latest_discharge.nc
 
-    latest_pism_output=${COUPLE_DIR}/../outdata/pism//latest_ex_file_pism.nc
-    if [[ -f ${latest_pism_output} ]]; then
-        pism_discharge_file=${COUPLE_DIR}/../outdata/pism/latest_ex_file_pism.nc
-    elif [[ -f ${SPINUP_FILE_pism} ]]; then
-        pism_discharge_file=${SPINUP_FILE_pism}
+    if [[ ! -f ${pism_discharge_file} ]]; then
+        echo " *   domain ${ICE_DOMAIN}: no iceberg_coupling (no iceberg_discharge.nc), no icebergs seeded"
+        return 0
     fi
 
-    echo "COUPLE_DIR: ${COUPLE_DIR}"
+    echo "ICE_COUPLE_DIR: ${ICE_COUPLE_DIR}"
     echo "PISM_DISCHARGE_FILE: ${pism_discharge_file}"
 
     cdo -s -timmean -selname,tendency_of_ice_amount_due_to_discharge \
-            -setgrid,${COUPLE_DIR}/ice.griddes ${pism_discharge_file} ${COUPLE_DIR}/latest_discharge.nc
-    
+            -setgrid,${ICE_COUPLE_DIR}/ice.griddes ${pism_discharge_file} \
+            ${ICE_COUPLE_DIR}/latest_discharge.nc \
+        || { echo " * ERROR: cdo failed to create ${ICE_COUPLE_DIR}/latest_discharge.nc"; exit 42; }
+
+    # The iceberg plugin (fesom_icb_pism) takes the cell size from the x/y
+    # axes in metres. -setgrid with a lon/lat-only ice.griddes (e.g. one made
+    # by make_ice_griddes.py, without the projection section CDO's griddes
+    # has) drops them, the plugin then sees 1 m cells and seeds nothing
+    # (flextest_20261123 3141/3142: no Antarctic icebergs for 3000 Gt/yr of
+    # calving). Put x/y back from the PISM file.
+    if ! ncdump -h ${ICE_COUPLE_DIR}/latest_discharge.nc | grep -q "[[:space:]]x(x)"; then
+        echo " *   latest_discharge.nc lost the x/y axes with -setgrid; copying them from ${pism_discharge_file}"
+        ncks -A -v x,y ${pism_discharge_file} ${ICE_COUPLE_DIR}/latest_discharge.nc \
+            || { echo " * ERROR: could not add x/y to ${ICE_COUPLE_DIR}/latest_discharge.nc"; echo " S T O P  42"; exit 42; }
+    fi
+    typeset _ld_dx
+    _ld_dx=$(ncks --trd -H -C -v x -d x,0,1 ${ICE_COUPLE_DIR}/latest_discharge.nc 2>/dev/null \
+             | sed -n 's/.*x\[[0-9]*\]=\([-0-9.eE+]*\).*/\1/p' | awk 'NR==1{a=$1} NR==2{d=$1-a; print (d<0?-d:d)}')
+    if [ -z "${_ld_dx}" ] || awk -v d="${_ld_dx}" 'BEGIN{exit !(d < 100)}'; then
+        echo " !!! latest_discharge.nc of ${ICE_DOMAIN}: x spacing '${_ld_dx}' is not a PISM cell size in m;"
+        echo " !!! the iceberg plugin would seed (almost) nothing for this domain."
+        echo " S T O P  42"
+        exit 42
+    fi
+    echo " *   latest_discharge.nc of ${ICE_DOMAIN}: x/y in m, cell ${_ld_dx} m"
+
     use_icesheet_coupling=1
 }
 
 ###########################################################################
 # LA: moved here from coupling_ice2echam.functions
 ###########################################################################
-function distribute_total_discharge_over_ocean() {
-        echo; echo "                *   integrate discharge over echam grid"
-        ifile1=${COUPLE_DIR}/ice_discharge.nc
-        ifile2=${COUPLE_DIR}/ice_discharge.gridarea.nc
-        cdo -s gridarea ${ifile1} ${ifile2}
+## GLOBAL, but sums over all ice domains.
+##
+## The total mass loss that has to be compensated is the sum over all ice
+## sheets, so every domain contributes one (discharge, cell area) pair. The
+## fields live on different ice grids and are integrated separately by
+## apply_hosing_correction.py, which accepts an arbitrary number of pairs.
+## @fn ice2fesom_use_cavity()
+## Prints 1 if FESOM runs with ice shelf cavities, else 0: use_cavity from the
+## namelist.config FESOM reads (FESOM_NAMELIST_CONFIG) if it is there, else
+## FESOM_USE_CAVITY_OCEAN (runscript, env_awiesm.py).
+ice2fesom_use_cavity() {
+        typeset _nml=${FESOM_NAMELIST_CONFIG:-} _v
+        if [ -n "${_nml}" ] && [ -f "${_nml}" ]; then
+                _v=$(sed -n 's/!.*//; s/^[[:space:]]*use_cavity[[:space:]]*=[[:space:]]*\([^,[:space:]]*\).*/\1/Ip' "${_nml}" | tail -1)
+                if [ -n "${_v}" ]; then
+                        case $(echo "${_v}" | tr 'A-Z' 'a-z') in
+                                .true.|t|.t.|true) echo 1 ;;
+                                *) echo 0 ;;
+                        esac
+                        return
+                fi
+        fi
+        echo ${FESOM_USE_CAVITY_OCEAN:-0}
+}
+
+## @fn ice2fesom_check_cavity_geometry()
+## Call: ice2fesom_check_cavity_geometry "DOMAINS_WITH_CAVITY_COUPLING"
+## Whether the sub-shelf melt reaches the ocean once, by geometry: each
+## domain's floating ice at the end of its chunk (ice_floating.nc from
+## pism2atmosphere, on its own grid) is put on the FESOM nodes (remapbil onto
+## ocean.griddes; nothing outside the ice grid) and compared with FESOM's
+## cavity nodes (cavity_depth@node.out < 0 in MESH_DIR_fesom).
+##
+##   no cavity_coupling, floating ice in the cavities: FESOM melts those
+##     shelves and PISM's melt of them is in the mass loss as well, so it
+##     reaches the ocean twice. Stops (exit 75) when >= 10 % of the domain's
+##     floating nodes lie in cavities, warns below that.
+##   cavity_coupling, no floating ice in the cavities at all: the domain's
+##     melt is taken out and replaced by nothing. Stops (exit 75).
+##   cavity_coupling, floating ice outside the cavities: that part of the
+##     melt reaches the ocean nowhere (PISM's shelves beyond FESOM's static
+##     cavity mask). Reported as a share; warns from 10 % on.
+## Counts are FESOM nodes. Sets _cav_geometry_checked=1 when at least one
+## domain could be compared.
+ice2fesom_check_cavity_geometry() {
+        typeset _cg_cav_domains=" $1 " _cg_d _cg_dir _cg_grid _cg_cav _cg_fl _cg_nf _cg_nc _cg_pct
+        typeset _cg_stop=""
+        _cav_geometry_checked=0
+        _cg_grid=${COUPLE_DIR}/${GRIDDES_OCE:-ocean.griddes}
+        _cg_cav=${COUPLE_DIR}/fesom_cavity_nodes.nc
+        if [ ! -f ${_cg_grid} ] || [ ! -f "${MESH_DIR_fesom}/cavity_depth@node.out" ]; then
+                echo "            * cavity geometry not checked (no ${_cg_grid} or ${MESH_DIR_fesom}/cavity_depth@node.out)"
+                return 0
+        fi
+        # 1 on FESOM's cavity nodes; rebuilt when the mesh file changes
+        if [ ! -f ${_cg_cav} ] || [ "${MESH_DIR_fesom}/cavity_depth@node.out" -nt ${_cg_cav} ]; then
+                if ! cdo -s -O -f nc -ltc,0 -input,${_cg_grid} ${_cg_cav} \
+                        < "${MESH_DIR_fesom}/cavity_depth@node.out" 2>/dev/null; then
+                        echo "            * cavity geometry not checked: cavity_depth@node.out does not fit ${_cg_grid}"
+                        rm -f ${_cg_cav}
+                        return 0
+                fi
+        fi
+        echo "            * floating ice of each domain against FESOM's cavities ($(cdo -s outputf,%.0f -fldsum ${_cg_cav} | tr -d ' ') cavity nodes):"
+        for _cg_d in $(ice_domain_list); do
+                _cg_dir=$(ice_domain_couple_dir "${_cg_d}")
+                if [ ! -f ${_cg_dir}/ice_floating.nc ] || [ ! -f ${_cg_dir}/ice.griddes ]; then
+                        echo "              ${_cg_d}: no ice_floating.nc yet, not checked"
+                        continue
+                fi
+                _cg_fl=${_cg_dir}/ice_floating_on_fesom.nc
+                if ! cdo -s -O -gec,0.5 -setmisstoc,0 -remapbil,${_cg_grid} \
+                        -setgrid,${_cg_dir}/ice.griddes ${_cg_dir}/ice_floating.nc ${_cg_fl} 2>/dev/null; then
+                        echo "              ${_cg_d}: could not put the floating ice on the FESOM mesh, not checked"
+                        continue
+                fi
+                _cav_geometry_checked=1
+                _cg_nf=$(cdo -s outputf,%.0f -fldsum ${_cg_fl} | tr -d ' ')
+                _cg_nc=$(cdo -s outputf,%.0f -fldsum -mul ${_cg_fl} ${_cg_cav} | tr -d ' ')
+                rm -f ${_cg_fl}
+                if [ "${_cg_nf:-0}" -eq 0 ]; then
+                        _cg_pct=0
+                else
+                        _cg_pct=$(( 100 * _cg_nc / _cg_nf ))
+                fi
+                case "${_cg_cav_domains}" in
+                *" ${_cg_d} "*)
+                        echo "              ${_cg_d} (cavity_coupling): ${_cg_nf} floating nodes, ${_cg_nc} (${_cg_pct} %) in cavities"
+                        if [ "${_cg_nf:-0}" -gt 0 ] && [ "${_cg_nc:-0}" -eq 0 ]; then
+                                _cg_stop="${_cg_stop}\n !!!   ${_cg_d} has cavity_coupling, but none of its floating ice lies in FESOM's cavities:\n !!!     its sub-shelf melt is taken out of the mass loss and replaced by nothing."
+                        elif [ "${_cg_nf:-0}" -gt 0 ] && [ $(( 100 - _cg_pct )) -ge 10 ]; then
+                                echo "              ! $(( 100 - _cg_pct )) % of ${_cg_d}'s floating ice is outside FESOM's cavities: its melt reaches the ocean nowhere"
+                        fi
+                        ;;
+                *)
+                        echo "              ${_cg_d}: ${_cg_nf} floating nodes, ${_cg_nc} (${_cg_pct} %) in cavities"
+                        if [ "${_cg_nc:-0}" -gt 0 ] && [ ${_cg_pct} -ge 10 ]; then
+                                _cg_stop="${_cg_stop}\n !!!   ${_cg_d} has no cavity_coupling, but ${_cg_pct} % of its floating ice lies in FESOM's cavities:\n !!!     FESOM melts those shelves and PISM's melt of them is in the mass loss too."
+                        elif [ "${_cg_nc:-0}" -gt 0 ]; then
+                                echo "              ! ${_cg_nc} of ${_cg_d}'s floating nodes lie in FESOM's cavities: their melt reaches the ocean twice"
+                        fi
+                        ;;
+                esac
+        done
+        if [ -n "${_cg_stop}" ]; then
+                echo ""
+                echo " !!! Sub-shelf melt does not reach the ocean exactly once:"
+                echo -e "${_cg_stop}"
+                echo " !!! Set cavity_coupling in the ice domain's runscript to match where FESOM has cavities."
+                echo " S T O P  75"
+                exit 75
+        fi
+}
+
+distribute_total_discharge_over_ocean() {
+        echo; echo "                *   integrate discharge over the ice grid(s)"
+
+        typeset _hos_pairs=""
+        typeset _hos_domain _hos_dir _hos_disch _hos_area _hos_excl
+        typeset _cav_fesom _cav_domains=""
+        _cav_fesom=$(ice2fesom_use_cavity)
+        for _hos_domain in $(ice_domain_list); do
+                _hos_dir=$(ice_domain_couple_dir "${_hos_domain}")
+                _hos_disch=${_hos_dir}/ice_discharge.nc
+
+                # Always cut it from this coupling's ice_file_for_atmosphere.nc:
+                # ice2echam only rewrites ice_discharge.nc with
+                # ISM_TO_ECHAM_update_land_runoff, and may run after this.
+                if [ -f "${_hos_dir}/ice_file_for_atmosphere.nc" ]; then
+                        cdo -s -selvar,${ice_mass_loss_varname:-total_ice_mass_loss_flux} \
+                                "${_hos_dir}/ice_file_for_atmosphere.nc" "${_hos_disch}"
+                fi
+                if [ ! -f "${_hos_disch}" ]; then
+                        echo "            * domain ${_hos_domain}: no ice_discharge.nc, skipped"
+                        continue
+                fi
+
+                # Calving has to reach the ocean exactly once: as FESOM
+                # icebergs, or inside this mass loss. pism2atmosphere takes it
+                # out (and says so in standard_name) when the domain has
+                # iceberg_coupling, and only then are icebergs seeded for the
+                # domain. So domains may differ (e.g. icebergs for Antarctica,
+                # none for Greenland), but a domain with iceberg_coupling needs
+                # FESOM's icebergs, or its calving reaches the ocean nowhere.
+                # (That FESOM also reads the domain's discharge file is checked
+                # in ice2fesom_check_disch_files.)
+                if [ -f "${_hos_dir}/ice_file_for_atmosphere.nc" ]; then
+                        if ncdump -h "${_hos_dir}/ice_file_for_atmosphere.nc" | grep -q "excluding_calving"; then
+                                _hos_excl=1
+                        else
+                                _hos_excl=0
+                        fi
+                        if [ "x${_hos_excl}" == "x1" ] && [ "x${FESOM_PREP_ICEBERG_DISCHARGE:-0}" != "x1" ]; then
+                                echo ""
+                                echo " !!! Ice domain ${_hos_domain} has iceberg_coupling, but FESOM has no icebergs"
+                                echo " !!! (use_icebergs). Its calving is taken out of the mass loss and would"
+                                echo " !!! reach the ocean nowhere. Set iceberg_coupling: 0 for the domain, or"
+                                echo " !!! switch FESOM's icebergs on."
+                                echo " S T O P  74"
+                                exit 74
+                        fi
+
+                        # Sub-shelf melt likewise: pism2atmosphere takes it out
+                        # of the mass loss (cavity_coupling) only if FESOM's
+                        # cavities melt the shelves instead.
+                        if ncdump -h "${_hos_dir}/ice_file_for_atmosphere.nc" \
+                                | grep -q "total_ice_mass_loss_flux:excludes_sub_shelf_melt = 1s*"; then
+                                _cav_domains="${_cav_domains} ${_hos_domain}"
+                                if [ "x${_cav_fesom}" != "x1" ]; then
+                                        echo ""
+                                        echo " !!! Ice domain ${_hos_domain} and FESOM disagree about ice shelf cavities:"
+                                        echo " !!!   FESOM cavities (use_cavity):                         ${_cav_fesom}"
+                                        echo " !!!   sub-shelf melt taken out of the mass loss (cavity_coupling): 1"
+                                        echo " !!! The sub-shelf melt would not reach the ocean at all."
+                                        echo " !!! Set cavity_coupling: 0 in the ice domain's runscript, or use_cavity in FESOM."
+                                        echo " S T O P  75"
+                                        exit 75
+                                fi
+                        fi
+                fi
+
+                # Integrate on the ice sheet's own grid with its projected
+                # cell area dx*dy, the area PISM books its mass on
+                # (utils/ice_cell_area.py; needs no cell corners). The copy on
+                # the ECHAM grid that goes to the rivers is corrected to the
+                # same integral (update_land_runoff_conserve_integral).
+                _hos_area=${_hos_disch%.nc}.cell_area.nc
+                if ! ( module load python3 >/dev/null 2>&1
+                       python3 ${FUNCTION_PATH}/../utils/ice_cell_area.py "${_hos_disch}" "${_hos_area}" \
+                               --varname ${ice_mass_loss_varname:-total_ice_mass_loss_flux} ) \
+                   || [ ! -s "${_hos_area}" ]; then
+                        echo ""
+                        echo " !!! Cannot compute the cell areas (dx*dy) of"
+                        echo " !!!   ${_hos_disch}"
+                        echo " !!! It needs the x/y coordinate variables of the ice grid."
+                        echo " S T O P  46"
+                        exit 46
+                fi
+                _hos_pairs="${_hos_pairs} --pair ${_hos_disch} ${_hos_area}"
+        done
+        # The flags alone cannot tell whether a domain's shelves lie in FESOM's
+        # cavities (FESOM may have cavities under shelves no ice domain
+        # models, e.g. Antarctica in a Greenland-only setup), so compare the
+        # geometry. The warning below is what is left where that is not
+        # possible.
+        if [ "x${_cav_fesom}" == "x1" ]; then
+                ice2fesom_check_cavity_geometry "${_cav_domains}"
+        fi
+        if [ "x${_cav_fesom}" == "x1" ] && [ -z "${_cav_domains}" ] && [ "x${_cav_geometry_checked}" != "x1" ]; then
+                echo ""
+                echo " ! FESOM has ice shelf cavities (use_cavity), but no ice domain has cavity_coupling."
+                echo " ! If an ice domain's shelves lie in FESOM's cavities, their melt reaches the"
+                echo " ! ocean twice (FESOM's cavity melt and PISM's in the mass loss)."
+        elif [ -n "${_cav_domains}" ]; then
+                echo "            * sub-shelf melt left to FESOM's cavities for:${_cav_domains}"
+        fi
+
+        if [ "x${_hos_pairs}" = "x" ]; then
+                echo "            * no ice domain delivered a discharge field, no hosing correction"
+                return 0
+        fi
+
         CELL_AREA_FESOM_FILE=${CELL_AREA_FESOM_FILE:-"fesom.mesh.diag.nc"}
-        echo; echo "            * Start apply_hosing_correction.py with: $ifile1 $ifile2 ${MESH_DIR_fesom}/${CELL_AREA_FESOM_FILE} ${COUPLE_DIR} "
+        echo; echo "            * Start apply_hosing_correction.py with:${_hos_pairs} ${MESH_DIR_fesom}/${CELL_AREA_FESOM_FILE} ${COUPLE_DIR} "
         module load python3
         if [ -f "${COUPLE_DIR}/landice_yearly_mass_loss.out" ]; then
             rm ${COUPLE_DIR}/landice_yearly_mass_loss.out
         fi
 
-        python ${FUNCTION_PATH}/../utils/apply_hosing_correction.py "$ifile1" "$ifile2" "${MESH_DIR_fesom}/${CELL_AREA_FESOM_FILE}" "${COUPLE_DIR}"
-        module unload python3
-        if [ -f "${COUPLE_DIR}/landice_nodes_in_region_2.out" ]; then
-            echo >> ${COUPLE_DIR}/landice_yearly_mass_loss.out 
-            cat ${CONSTANT_FRESHWATER_HOSING_FILE} >> ${COUPLE_DIR}/landice_yearly_mass_loss.out
+        # Constant hosing into one region on top of the ice sheet hosing
+        # (FESOM region 2). New keys: constant_landice_hosing (value),
+        # constant_landice_hosing_unit (Sv or m/s), constant_landice_hosing_nodes
+        # (FESOM node list). Old setups: constant_landice_hosing_file holds
+        # the value in m/s, the nodes are a hand-placed
+        # landice_nodes_in_region_2.out in the couple dir.
+        # A value of 0 means off. Without a node file there is no region:
+        # the old spelling then skips it silently, as it always did; the new
+        # key stops, since a constant hosing was asked for explicitly.
+        typeset _hos_const="" _hos_val="" _hos_unit _hos_nodes
+        _hos_nodes=${CONSTANT_FRESHWATER_HOSING_NODES:-${COUPLE_DIR}/landice_nodes_in_region_2.out}
+        if [ -n "${CONSTANT_FRESHWATER_HOSING}" ]; then
+                _hos_val=${CONSTANT_FRESHWATER_HOSING}
+                _hos_unit=${CONSTANT_FRESHWATER_HOSING_UNIT:-Sv}
+        elif [ -n "${CONSTANT_FRESHWATER_HOSING_FILE}" ] && [ -f "${CONSTANT_FRESHWATER_HOSING_FILE}" ]; then
+                _hos_val=$(head -1 ${CONSTANT_FRESHWATER_HOSING_FILE} | tr -d '[:space:]')
+                _hos_unit=m/s
         fi
+        if [ -n "${_hos_val}" ] && awk -v v="${_hos_val}" 'BEGIN{exit !(v+0 != 0)}'; then
+                if [ -f "${_hos_nodes}" ]; then
+                        _hos_const="--constant_region ${_hos_nodes} ${_hos_val} ${_hos_unit}"
+                elif [ -n "${CONSTANT_FRESHWATER_HOSING}" ]; then
+                        echo " !!! constant_landice_hosing is set, but its node list is missing: ${_hos_nodes}"
+                        echo " !!! (constant_landice_hosing_nodes)"
+                        echo " S T O P  46"
+                        exit 46
+                else
+                        echo "            * constant_landice_hosing_file without ${_hos_nodes}: no constant hosing (as before)"
+                fi
+        fi
+        [ -n "${_hos_const}" ] && echo "            * constant hosing: ${_hos_const#--constant_region }"
+
+        if ! python ${FUNCTION_PATH}/../utils/apply_hosing_correction.py \
+                --fesom_cell_area "${MESH_DIR_fesom}/${CELL_AREA_FESOM_FILE}" \
+                --hosing_dir "${COUPLE_DIR}" \
+                ${_hos_pairs} ${_hos_const}; then
+                echo " !!! apply_hosing_correction.py failed"
+                echo " S T O P  46"
+                exit 46
+        fi
+        module unload python3
         echo; echo "            * Finished apply_hosing_correction.py "
+        unset _hos_pairs _hos_domain _hos_dir _hos_disch _hos_area _hos_const _hos_val _hos_unit _hos_nodes
+}
+
+## @fn wetdry_resolve_cut_nc()
+## The wet/dry mesh cutting reads the ice shelf geometry from one PISM grid
+## file. Pick the ice domain that provides it.
+##
+## KNOWN LIMITATION: utils/wetdry/wetdry_maxmesh_nodhn.py takes a single ice
+## grid file, so with more than one ice domain only one of them can shape the
+## FESOM wet/dry mesh. Name it explicitly with WETDRY_ICE_DOMAIN; otherwise the
+## first domain that has the file is used and a warning is printed.
+function wetdry_resolve_cut_nc {
+    typeset _wd_d _wd_found=""
+    if [ "x${WETDRY_ICE_DOMAIN}" != "x" ]; then
+        echo "$(ice_domain_couple_dir "${WETDRY_ICE_DOMAIN}")/ice_file_at_ocean.combined.nc"
+        return 0
+    fi
+    for _wd_d in $(ice_domain_list); do
+        if [ -f "$(ice_domain_couple_dir "${_wd_d}")/ice_file_at_ocean.combined.nc" ]; then
+            if [ "x${_wd_found}" = "x" ]; then
+                _wd_found=${_wd_d}
+            else
+                echo "WARNING: ice domain ${_wd_d} also has ice_file_at_ocean.combined.nc;" >&2
+                echo "         the wet/dry mesh is cut from ${_wd_found} only." >&2
+                echo "         Set WETDRY_ICE_DOMAIN to choose explicitly." >&2
+            fi
+        fi
+    done
+    if [ "x${_wd_found}" = "x" ]; then
+        # Keep the legacy flat path so the error messages stay meaningful.
+        echo "${COUPLE_DIR}/ice_file_at_ocean.combined.nc"
+    else
+        echo "$(ice_domain_couple_dir "${_wd_found}")/ice_file_at_ocean.combined.nc"
+    fi
 }
 
 ############################################################################

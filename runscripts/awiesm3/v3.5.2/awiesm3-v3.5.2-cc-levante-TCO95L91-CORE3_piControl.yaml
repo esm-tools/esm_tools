@@ -6,7 +6,6 @@ general:
     setup_name: "awiesm3"
     version: "v3.5.2-cc"
     cmip_experiment: piControl
-    with_co2_concdriven: true
     # account, base_dir and model_dir: to be set for the user running it
     account: "bb1469"
     compute_time: "08:00:00"

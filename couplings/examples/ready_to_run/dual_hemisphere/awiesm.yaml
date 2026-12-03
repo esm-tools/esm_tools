@@ -60,7 +60,7 @@ echam:
     ##################################
     # ice sheet -> ECHAM coupling
     oro_update_mod: 1              # 0 = legacy, 1 = masked (OROXXX from T511, OROMEA from T63)
-    oro_update_var: "OROMEA"       # exactly "OROMEA" or "GEOSP" -- the check is case sensitive
+    oro_update_var: "GEOSP"        # exactly "OROMEA" or "GEOSP" -- the check is case sensitive
     albedo_on_glaciers: 0.7
     glacial_threshold: 0.5
     # The glacier fraction prescribed in unit.24 is cleared wherever EITHER ice

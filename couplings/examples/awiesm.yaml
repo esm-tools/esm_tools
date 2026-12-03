@@ -38,7 +38,7 @@ echam:
     update_glacial_mask: true
     update_land_runoff: true
     oro_update_mod: 1
-    oro_update_var: "OROMEA"
+    oro_update_var: "GEOSP"
     albedo_on_glaciers: 0.7
     glacial_threshold: 0.5
 

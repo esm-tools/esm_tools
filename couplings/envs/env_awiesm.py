@@ -99,7 +99,10 @@ def prepare_environment(config):
             "ISM_TO_ECHAM_update_glacial_mask": int(config["echam"].get("update_glacial_mask", True).__bool__()), 
             "ISM_TO_ECHAM_update_land_runoff": int(config["echam"].get("update_land_runoff", True).__bool__()),
             "oro_update_mod": config["echam"].get("oro_update_mod", 1),
-            "oro_update_var": config["echam"].get("oro_update_var", "OROMEA"),
+            # ECHAM height handed to the ice sheet for the lapse-rate downscaling:
+            # GEOSP (surface geopotential / g of the model output, default) or
+            # OROMEA (mean orography of the restart); RUNNING.md, oro_update_var
+            "oro_update_var": config["echam"].get("oro_update_var", "GEOSP"),
             # high-res orography reference on the first orography update of an
             # experiment (update_orography_init_high_res_reference in
             # echam/coupling_ice2echam.functions)

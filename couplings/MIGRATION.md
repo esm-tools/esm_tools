@@ -154,7 +154,13 @@ while the old tree only tested `== "xgeosp"` and let *everything else* fall
 into the OROMEA branch. Both reference runscripts relied on that: the mono one
 has `oro_update_var: "oromea"`, the dual one `"ormoea"` (a typo). Either would
 now abort `echam2ice`. Both migrated copies in `examples/` are corrected to
-`"OROMEA"`; check this line in any other runscript you migrate.
+`"OROMEA"`, which reproduces the reference runs; check this line in any other
+runscript you migrate.
+
+The default is now `GEOSP` (the ECHAM surface geopotential / g of the model
+output): a runscript without `oro_update_var` hands the ice sheet `GEOSP`, not
+`OROMEA` as the old tree's fallback branch did. Set `oro_update_var: "OROMEA"`
+to keep the old behaviour.
 
 ## 4c. Paleo setups: set `oro_lo_res_reference_file`
 

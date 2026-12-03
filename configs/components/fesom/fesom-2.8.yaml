@@ -947,7 +947,9 @@ fesom:
     further_reading:
             - fesom/fesom.forcing.yaml
             - fesom/fesom.env.yaml
-            - fesom/fesom.tripyview.yaml
+            # Tripyview (a plotting subjob after every leg) is off by default, it is too
+            # slow on the 1-core pp subjob. Opt in from the runscript with
+            #   fesom: {further_reading: [fesom/fesom.tripyview.yaml]}
 
     # ------------------------
     # RECIPE

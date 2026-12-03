@@ -37,7 +37,7 @@ requirements = [
     # though the package is installed and importable. Cap below it until the whole
     # install path is off legacy pkg_resources.
     "ruamel.yaml.clib>=0.2.7,<0.2.15",
-    "semver==2.13.0",
+    "semver==3.1.3",
     # esm_tools imports ``pkg_resources`` at run time, removed in setuptools 81 (and
     # setuptools is no longer installed by default since Python 3.12). Before 66.1
     # ``pkg_resources`` does not work with Python 3.12
@@ -146,6 +146,6 @@ setup(
     test_suite="tests",
     tests_require=test_requirements,
     url="https://github.com/esm-tools/esm_tools",
-    version="6.72.1",
+    version="6.72.2",
     zip_safe=False,
 )

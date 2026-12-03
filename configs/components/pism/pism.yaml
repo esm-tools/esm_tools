@@ -54,9 +54,10 @@ pism:
         git-repository: swrepo1.awi.de/scmrepos/git/snowflake/snowflake.git
     clean_command: ${defaults.clean_command}
     # PETSc/udunits/fftw/proj deps are exported by the choose_computer.name block
-    # in pism.compiletime_env_changes.yaml. Coupled setups that keep pism out of
-    # add_include_models never read that file and must override comp_command
-    # themselves (see the pism section in awiesm3.yaml).
+    # in pism.compiletime_env_changes.yaml. Coupled setups that build pism but do
+    # not run it inside their job can include it only at compile time with
+    # general.choose_execution_mode.compile.add_include_models (see the
+    # develop-is version in awiesm3.yaml).
     # NOTE: keep this a double-quoted scalar. A folded (>-) block yields a
     # ruamel FoldedScalarString that esm_master cannot pickle.
     comp_command: "mkdir -p build; cd build;

@@ -101,13 +101,22 @@ general:
             couplings:
                 - fesom-2.7+oifs-48r1+xios-2.5+lpj_guess-4.1.2+pism-github1.2.1+debm
             # NB: pism + debm are built via the coupling above, but must NOT be
-            # added as awiesm3 runtime models. add_include_models launches them in
+            # added as awiesm3 runtime models (only at compile time, see the
+            # choose_execution_mode below). add_include_models launches them in
             # the awiesm3 OASIS/MPMD job, where pismr would join MPI_COMM_WORLD
             # without being one of OASIS's components ($NBMODEL: fesom OpenIFS
             # guess rnfma xios.x) -> OASIS deadlocks at init. PISM runs as model2
             # of the iterative coupling; dEBM is invoked from PISM's coupler.
             add_include_models:
                 - xios
+            # pism + debm are only loaded when compiling (esm_master), so that
+            # their component configs (comp_command, compile environment) apply
+            # without them becoming runtime models of the OASIS/MPMD job.
+            choose_execution_mode:
+                compile:
+                    add_include_models:
+                        - pism
+                        - debm
             oasis_with_yac: false
             xios_interp_order: 1
             with_co2_tracer: false
@@ -202,7 +211,7 @@ oifs:
             config_in_work:
                 "fort.4": "fort.4"
             wam: true
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMCT0:
                         LXIOS: true
@@ -215,21 +224,21 @@ oifs:
     choose_general.version:
         # NAMMCC: coupled-slab mode, pairs with the develop* FESOM build.
         develop:
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMMCC:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
         develop-cc:
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMMCC:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
         develop-is:
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMMCC:
                         LNEMOLIMTEMP: ".false."
@@ -420,7 +429,7 @@ fesom:
             add_config_in_work:
                 recom:     "namelist.recom"
             recom_input_path: '/work/ab0246/a270092/input/fesom2/recom/'
-            add_add_namelist_changes:
+            add_namelist_changes:
                 namelist.recom:
                     nam_rsbc:
                         nm_fe_data_file: '${recom_input_path}/${resolution}/DustClimMonthlyAlbani.nc'
@@ -652,43 +661,10 @@ fesom:
 
 pism:
     version: "github1.2.1"
-    # pism is built via the coupling but deliberately kept out of
-    # add_include_models, so pism.compiletime_env_changes.yaml is never read and
-    # cmake cannot find PETSc. Inject the dependency paths here instead.
-    pism_dep_exports: ""
-    choose_computer.name:
-        albedo:
-            pism_dep_exports: "export
-                PETSC_DIR=/albedo/home/lackerma/.spack/sw/petsc/3.17.1-s5b6i2f
-                UDUNITS2_ROOT=/albedo/soft/sw/spack-sw/udunits/2.2.28-nzwb4bf/
-                FFTW_ROOT=/albedo/soft/sw/spack-sw/fftw/3.3.10-pj3kzd2/
-                PROJ_ROOT=/albedo/soft/sw/spack-sw/proj/8.2.1-pq74r7k/
-                GSL_ROOT=/albedo/soft/sw/spack-sw/gsl/2.7.1-r4x7ty2/;"
-        levante:
-            pism_dep_exports: "export
-                PETSC_DIR=/sw/spack-levante/petsc-3.16.2-oorrxp/
-                UDUNITS2_ROOT=/sw/spack-levante/udunits-2.2.28-da6pla/
-                FFTW_ROOT=/sw/spack-levante/fftw-3.3.10-lnogal/
-                PROJ_ROOT=/sw/spack-levante/proj-5.2.0-w7auht/;"
-    comp_command: "mkdir -p build; cd build;
-        ${pism_dep_exports}
-        export PISM_INSTALL_PREFIX=$(readlink -f $(pwd)/..);
-        cmake
-        -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
-        -DCMAKE_BUILD_TYPE=RelWithDebInfo
-        -DPism_BUILD_TYPE=RelWithDebInfo
-        -DCMAKE_CXX_COMPILER=$CXX
-        -DCMAKE_CXX_FLAGS=\"-O3 -fp-model precise -no-fast-transcendentals -march=native\"
-        -DCMAKE_C_COMPILER=$CC
-        -DCMAKE_C_FLAGS=\"-O3 -march=native -fp-model precise -no-fast-transcendentals\"
-        -DPETSC_EXECUTABLE_RUNS:BOOL=ON
-        -DMPI_C_DIR=\"$I_MPI_ROOT\"
-        -DPism_USE_JANSSON:BOOL=NO
-        -DPism_USE_PARALLEL_NETCDF4:BOOL=OFF
-        -DPism_USE_PARALLEL_HDF5:BOOL=ON
-        -DPism_USE_PROJ:BOOL=YES
-        -DPism_BUILD_EXTRA_EXECS:BOOL=ON
-        ..; make -j4; make install;"
+    # pism is built via the coupling (develop-is) and only included as a model
+    # when compiling (general.choose_version.develop-is.choose_execution_mode),
+    # so pism.yaml provides comp_command and its compile environment, but it is
+    # not a runtime model of the awiesm3 OASIS/MPMD job.
 
 lpj_guess:
     version: "4.1.2"

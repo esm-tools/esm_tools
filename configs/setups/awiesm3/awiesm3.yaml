@@ -144,7 +144,8 @@ general:
             add_include_models:
                 - ismm
 
-    # esm-piControl, esm-hist, esm-flat10, esm-flat10-zec, esm-flat10-cdr: forcing of all components
+    # piControl (with with_co2_concdriven), esm-piControl, esm-hist, esm-flat10, esm-flat10-zec,
+    # esm-flat10-cdr: forcing of all components
     cmip_experiment: ""
 
     # CMIP7 CO2 emissions into the OpenIFS tracer via the emissions reader (-cc only).
@@ -1175,6 +1176,12 @@ oifs:
 
     # radiation sees the CO2 tracer; PI aerosol as esm-piControl
     choose_general.cmip_experiment:
+        piControl:
+            scenario: piControl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LCMIP_STRATAER_BCKGD: true
         esm-piControl:
             scenario: piControl
             add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
@@ -1406,6 +1413,9 @@ fesom:
 
     # CFC-12, SF6
     choose_general.cmip_experiment:
+        piControl:
+            with_transit_tracers: true
+            transit_anthro: false
         esm-piControl:
             with_transit_tracers: true
             transit_anthro: false
@@ -2329,6 +2339,11 @@ lpj_guess:
 
     # land use and N deposition: 1850 or model year
     choose_general.cmip_experiment:
+        piControl:
+            scenario: piControl
+            fixed_CO2: 1850
+            fixed_ndep: 1850
+            fixed_LU: 1850
         esm-piControl:
             scenario: piControl
             fixed_ndep: 1850

@@ -332,7 +332,7 @@ oifs:
     # with_co2_tracer (NGHG=1), both on for develop-cc.
     choose_general.with_co2_concdriven:
         true:
-            add_add_add_add_add_add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMECECFG:
                         ECE_CPL_FESOM_RECOM_CONCDRIVEN: true

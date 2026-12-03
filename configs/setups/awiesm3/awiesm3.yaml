@@ -442,8 +442,6 @@ xios:
 rnfmap:
     # Own source folder (not the whole setup), like oifs and fesom above
     model_dir: ${general.model_dir}/rnfmap
-    setup_dir: ${general.model_dir}
-    bin_dir: ${setup_dir}/bin
     pool_dir: ${general.pool_dir}
     runoff_maps_name: _${fesom.resolution}
 

@@ -686,7 +686,7 @@ fesom:
                                 "*":
                                         icb_restart_ism: "${experiment_restart_in_dir}/iceberg.restart.ISM"
                         add_workflow:
-                                add_subjobs:
+                                subjobs:
                                         icb_seed:
                                                 batch_or_shell: shell
                                                 run_before: prepcompute

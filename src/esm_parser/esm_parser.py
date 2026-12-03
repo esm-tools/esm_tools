@@ -400,6 +400,13 @@ def validate_config_sections(config):
     all_valid_keys = valid_keys | internal_keys
     sections = config.get("general", {}).get("sections", {})
 
+    # The driver runscript of an iterative coupling describes its models in
+    # sections model1, model2, ... (setup_name, runscript, chunk_size, ...),
+    # read by esm_runscripts.chunky_parts. They are sections by design.
+    iterative = str(config.get("general", {}).get("iterative_coupling", False)).lower()
+    if iterative in ("true", "1", "yes"):
+        all_valid_keys |= {key for key in config if re.fullmatch(r"model\d+", str(key))}
+
     invalid = {}
     for key in config:
         if key not in all_valid_keys:

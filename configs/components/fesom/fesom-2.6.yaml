@@ -20,6 +20,11 @@ fesom:
     # loses them: FESOM then silently resets every berg to icb_iron_const.
     with_icb_iron: false
     use_icesheet_coupling: false
+    # Iterative coupling: FESOM reads one merged discharge file
+    # (${general.experiment_couple_dir}/latest_discharge.nc) from the 2nd chunk on.
+    # With several ice domains set disch_merged: false and list the per-domain
+    # files in disch_file (flexible coupling, couplings/RUNNING.md).
+    disch_merged: true
 
     wiso_code: false
     with_wiso: false
@@ -344,7 +349,8 @@ fesom:
                 use_icesheet_coupling: True        # initializes new icebergs every restart
                 update_icebergs: True
 
-                icb_inputs: [longitude,latitude,length,height,scaling,felem]
+                # calving_day: FESOM reads icb_calving_day.dat (calving_day_file) at start-up
+                icb_inputs: [calving_day,longitude,latitude,length,height,scaling,felem]
 
                 add_restart_in_files:
                         icb_restart: icb_restart
@@ -379,7 +385,11 @@ fesom:
                                         1:
                                                 disch_file: "${ini_disch_file}"
                                         "*":
-                                                disch_file: "${general.experiment_couple_dir}/latest_discharge.nc"
+                                                choose_disch_merged:
+                                                        true:
+                                                                disch_file: "${general.experiment_couple_dir}/latest_discharge.nc"
+                                                        false:
+                                                                from_disch_merged_choose: <NOT_SPECIFIED>
                         '*':
                                 use_landice_water: False
 
@@ -415,6 +425,7 @@ fesom:
                         height: "icb_height.dat"
                         scaling: "icb_scaling.dat"
                         felem: "icb_felem.dat"
+                        calving_day: "icb_calving_day.dat"
                         num_non_melted_icb_file: "num_non_melted_icb_file"
 
                 add_input_files:
@@ -424,6 +435,7 @@ fesom:
                         height: "height"
                         scaling: "scaling"
                         felem: "felem"
+                        calving_day: "calving_day"
                         #num_non_melted_icb_file: "num_non_melted_icb_file"
 
     log_files:

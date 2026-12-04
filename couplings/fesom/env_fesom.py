@@ -45,6 +45,16 @@ def _find_pyfesom_dir():
     return ""
 
 
+def _icb_leg_years(general):
+    """The FESOM leg in whole years, 0 if it is not a whole number of years."""
+    nyear = int(general.get("nyear", 0) or 0)
+    rest = sum(
+        int(general.get(key, 0) or 0)
+        for key in ("nmonth", "nday", "nhour", "nminute", "nsecond")
+    )
+    return nyear if nyear >= 1 and rest == 0 else 0
+
+
 def _ocp_env_name(ocp_tool_dir):
     """Conda env name ocp-tool declares in its ``environment.yaml`` (``name:``).
 
@@ -216,6 +226,11 @@ def prepare_environment(config):
             # icebergs follow the ice sheet's discharge records over the year).
             "ICB_CALVING_SEASON": str(fesom.get("icb_calving_season", "none")),
             "ICB_SEASONAL_MAX_AREA": fesom.get("icb_seasonal_max_area", 10),
+            # The leg in whole years: every year of it gets one year of discharge
+            # as icebergs, released in that year. 0 if the leg is not whole years,
+            # which ice2fesom refuses. Leap years as FESOM counts them.
+            "ICB_LEG_YEARS": _icb_leg_years(general),
+            "ICB_LEAPYEAR": int(bool(fesom.get("leapyear", False))),
             # The carried icebergs, re-seated on the new mesh before the new ones
             # are made.
             "ICB_RESTART_ISM": (

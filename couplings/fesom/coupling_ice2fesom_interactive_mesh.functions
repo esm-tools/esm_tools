@@ -1339,8 +1339,11 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
         echo " *   note: no latest_submesh, placing icebergs on ${MESH_DIR_fesom}"
     fi
     local icb_py=${OCP_WEIGHTGEN_DRIVER_PY:-python}
-    if ! ${icb_py} -s -c "import fesom_icb_pism.cli" 2>/dev/null; then
-        couple_fail "ice2fesom FAILED: ${icb_py} has no fesom_icb_pism.cli; install the fesom_icb_pism version pinned in ocp-tool's environment.yaml into that environment"
+    if ! ${icb_py} -s -m fesom_icb_pism.cli --help 2>/dev/null | grep -q -- "--leg-years"; then
+        couple_fail "ice2fesom FAILED: ${icb_py} has no fesom_icb_pism.cli with --leg-years; install the fesom_icb_pism version pinned in ocp-tool's environment.yaml into that environment"
+    fi
+    if [[ "${ICB_LEG_YEARS:-0}" -lt 1 ]]; then
+        couple_fail "ice2fesom FAILED: icebergs from the ice sheet need a FESOM leg of whole years (general.nyear, no nmonth or nday)"
     fi
     if ! ${icb_py} -s -m fesom_icb_pism.cli \
             --disch "${icb_disch}" \
@@ -1353,7 +1356,9 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
             --scaling "${ICB_SCALING:-1,1,1,1,1,1}" \
             --draft "${ICB_DRAFT:-none}" \
             --calving-season "${ICB_CALVING_SEASON:-none}" \
-            --seasonal-max-area "${ICB_SEASONAL_MAX_AREA:-10}" ; then
+            --seasonal-max-area "${ICB_SEASONAL_MAX_AREA:-10}" \
+            --leg-years "${ICB_LEG_YEARS}" \
+            --leapyear "${ICB_LEAPYEAR:-0}" ; then
         couple_fail "ice2fesom FAILED: fesom_icb_pism iceberg generation"
     fi
 

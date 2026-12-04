@@ -167,6 +167,12 @@ pism2esm() {
     # concurrent coupling: tagged ex-file for the AWI chain + the cycle marker
     if [ "${COUPLING_MODE:-serial}" = "concurrent" ]; then
         _ok=1
+        # The discharge of every output record of the chunk, for the icebergs'
+        # release season (latest_ex_file_pism.nc is its time mean). Written
+        # before the tagged ex-file, which is what the AWI chain waits for.
+        cdo -s -selname,tendency_of_ice_amount_due_to_discharge \
+            "${OUTPUT_DIR_pism}/latest_ex_file_pism.CHUNK.nc" \
+            "${OUTPUT_DIR_pism}/latest_discharge_pism.chunk_${CHUNK_NUMBER}.nc" || _ok=0
         cp "${OUTPUT_DIR_pism}/latest_ex_file_pism.nc" \
            "${OUTPUT_DIR_pism}/latest_ex_file_pism.chunk_${CHUNK_NUMBER}.nc" || _ok=0
         [ -e "${_geom_out}" ] || { echo " *** missing ${_geom_out} ***"; _ok=0; }

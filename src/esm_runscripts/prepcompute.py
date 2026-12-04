@@ -156,16 +156,15 @@ def modify_files(config):
 
 
 def count_icebergs_into_namelist(config):
-    """Set icebergs%ib_num from the berg set the coupling just generated.
+    """Set icebergs%ib_num from the iceberg set written for this leg.
 
-    The berg files are written per leg by couplings/fesom/make_icebergs.py,
-    which runs in couple_in, before this. FESOM sizes its iceberg arrays from
-    ib_num, so the count has to reach the namelist before the run starts.
+    The iceberg files are written per leg before this: with an ice sheet in
+    couple_in, by the fesom_icb_pism generator under the ocp-tool python;
+    without, by the iceberg budget's seed job. FESOM sizes its iceberg arrays
+    from ib_num, so the count has to reach the namelist before the run starts.
 
-    Deliberately not the upstream fesom_icb_pism plugin: that registers an
-    esm_tools.plugins entry point, and every registered plugin is imported at
-    startup, so installing it pulls pyfesom2 into every esm_runscripts call.
-    Counting lines needs none of that.
+    Counting lines needs no plugin, so the python esm_runscripts runs never has
+    to import fesom_icb_pism or pyfesom2.
     """
     if "fesom" not in config["general"].get("valid_model_names", []):
         return config
@@ -199,8 +198,11 @@ def count_icebergs_into_namelist(config):
     nmls = config["fesom"].setdefault("namelist_changes", {})
     icebergs = nmls.setdefault("namelist.config", {}).setdefault("icebergs", {})
     icebergs["ib_num"] = n_old + n_new
+    # fesom-2.8 names the switch icb_reseed_each_leg; older fesom configs still
+    # set use_icesheet_coupling.
+    fesom = config["fesom"]
     icebergs["use_icesheet_coupling"] = bool(
-        config["fesom"].get("use_icesheet_coupling", False)
+        fesom.get("icb_reseed_each_leg", fesom.get("use_icesheet_coupling", False))
     )
     logger.info(f"    icebergs: ib_num = {n_old} carried over + {n_new} new")
     return config

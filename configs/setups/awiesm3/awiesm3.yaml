@@ -1980,6 +1980,19 @@ fesom:
     # PISM<->FESOM dynamic-mesh coupling (general.interactive_mesh). couple_in
     # (ice2fesom) builds the submesh + regenerates OASIS/ICMGG; couple_namcouple
     # retags the feom dim; couple_out (fesom2ice) returns cavity fluxes to PISM.
+    # Icebergs with the ice sheet (general.interactive_mesh) are made in couple_in by
+    # the fesom_icb_pism generator, run under the ocp-tool python (see ice2fesom).
+    # These are plain keys rather than part of the choose_ block below so that a
+    # runscript can override them. Without the ice sheet nothing reads them.
+    # icb_draft deep: an iceberg too deep for the water at its calving site goes to
+    # the nearest element deep enough; a grounded one never leaves and melts in place.
+    icb_draft: deep
+    # icb_calving_season discharge: release days of icebergs below
+    # icb_seasonal_max_area (10 km2) follow the discharge of their basin through the
+    # year, larger ones calve on any day. That needs PISM's extra output monthly
+    # (ex_interval: monthly in the pism runscript); with yearly output the season
+    # is flat. none: every iceberg calves in the first time step of the leg.
+    icb_calving_season: discharge
     choose_general.interactive_mesh:
         true:
             regen_oasis_weights: 1

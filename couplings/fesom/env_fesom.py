@@ -199,17 +199,25 @@ def prepare_environment(config):
             "CHANGE_OCEAN": int(config["fesom"].get("change_ocean", False).__bool__()),
             "FESOM_TO_ICE": int(config["general"]["first_run_in_chunk"]),
             "MESH_DIR_fesom": config["fesom"]["mesh_dir"],
-            # Iceberg generation. The iceberg set is rebuilt per leg from the ice
-            # sheet's discharge and this leg's mesh, by a subprocess under the
-            # ocp-tool python (see couplings/fesom/make_icebergs.py).
+            # Iceberg generation in ice2fesom: the fesom_icb_pism generator under
+            # the ocp-tool python (python -s -m fesom_icb_pism.cli), rebuilt per
+            # leg from the ice sheet's discharge and this leg's mesh.
             "ICB_BASIN_FILE": fesom.get("basin_file", ""),
             "ICB_USE_CAVITIES": int(bool(fesom.get("use_cav", False))),
-            # One entry per size bin ([0.1, 1, 10, 100, 1000] km2): how many real
+            # One entry per size class ([0.1, 1, 10, 100, 1000] km2): how many real
             # icebergs of that class one model iceberg stands for. The small classes
             # dominate the count and carry little mass, so compressing them cuts
             # the advection cost without losing the icebergs that matter.
             "ICB_SCALING": ",".join(
                 str(x) for x in fesom.get("scaling_factor", [1, 1, 1, 1, 1, 1])),
+            # Icebergs deeper than the water at their site: deep, thin or none.
+            "ICB_DRAFT": str(fesom.get("icb_draft", "none")),
+            # Release days: none (all in the first step) or discharge (small
+            # icebergs follow the ice sheet's discharge records over the year).
+            "ICB_CALVING_SEASON": str(fesom.get("icb_calving_season", "none")),
+            "ICB_SEASONAL_MAX_AREA": fesom.get("icb_seasonal_max_area", 10),
+            # The carried icebergs, re-seated on the new mesh before the new ones
+            # are made.
             "ICB_RESTART_ISM": (
                 config["fesom"].get("restart_in_sources", {}).get("icb_restart_ISM", "")),
             # Run the iceberg generation in the background of the restart remap

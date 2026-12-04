@@ -105,7 +105,7 @@ lpj_guess:
         forcing_path_file: paths_forcing.ins
 
     bin_sources:
-        bin_tag: ${model_dir}/bin/${executable}
+        bin_tag: ${bin_dir}/${executable}
 
     choose_resolution:
         # Note:

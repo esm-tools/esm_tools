@@ -94,6 +94,10 @@ fesom:
         branch: "2.6.12"
         namelist_dir: "${model_dir}/config/"
         
+      "2.6.12-ib":
+        branch: "2.6.12_ib"
+        namelist_dir: "${model_dir}/config/"
+      
       "2.6-main":
         branch: "main"
         namelist_dir: "${model_dir}/config/"

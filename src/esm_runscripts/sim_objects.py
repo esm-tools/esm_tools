@@ -34,12 +34,13 @@ class SimulationSetup(object):
            simulation. Input: user_config -> returns: self.config
         7. Add the defaults in ``configs/esm_software/esm_runscripts/defaults.yaml``
            to missing key-values in self.config
-        8. Check if the ``account`` is missing in ``general``
-        9. Complete information for inspect
-        10. Store the ``command_line_config`` in ``general``
-        11. Initialize the ``prev_run`` object
-        12. Run ``prepare`` recipe (resolve the `ESM-Tools` syntax)
-        13. Store the ESM-Tools version in the config for later reference
+        8. Add a default ``model_dir`` to every component that does not define one
+        9. Check if the ``account`` is missing in ``general``
+        10. Complete information for inspect
+        11. Store the ``command_line_config`` in ``general``
+        12. Initialize the ``prev_run`` object
+        13. Run ``prepare`` recipe (resolve the `ESM-Tools` syntax)
+        14. Store the ESM-Tools version in the config for later reference
 
         Input
         -----
@@ -94,25 +95,28 @@ class SimulationSetup(object):
             self.config
         )
 
-        # 8. Check if the ``account`` is missing in ``general``
+        # 8. Add a default ``model_dir`` to every component that does not define one
+        self.config = config_initialization.set_default_model_dirs(self.config)
+
+        # 9. Check if the ``account`` is missing in ``general``
         self.config = config_initialization.check_account(self.config)
 
-        # 9. Complete information for inspect
+        # 10. Complete information for inspect
         self.config = config_initialization.complete_config_with_inspect(self.config)
 
-        # 10. Store the ``command_line_config`` in ``general``
+        # 11. Store the ``command_line_config`` in ``general``
         self.config = config_initialization.save_command_line_config(
             self.config, command_line_config
         )
 
-        # 11. Initialize the ``prev_run`` object
+        # 12. Initialize the ``prev_run`` object
         self.config["prev_run"] = prev_run.PrevRunInfo(self.config)
         self.store_prev_objects()
 
-        # 12. Run ``prepare`` recipe (resolve the `ESM-Tools` syntax)
+        # 13. Run ``prepare`` recipe (resolve the `ESM-Tools` syntax)
         self.config = prepare.run_job(self.config)
 
-        # 13. Store the ESM-Tools version in the config for later reference
+        # 14. Store the ESM-Tools version in the config for later reference
         self.config["general"]["esm_tools_version"] = __version__
 
     def __call__(self, kill_after_submit=True):

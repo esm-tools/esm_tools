@@ -1560,13 +1560,13 @@ oifs:
 
     prepcompute_recipe:
        - "compile_model"
+       - "snapshot_model_dir"
        - "_show_simulation_info"
        - "create_new_files"
        - "create_empty_folders"
        - "prepare_coupler_files"
        - "assemble"
        - "log_used_files"
-       - "_write_finalized_config"
        - "wait_for_iterative_coupling"
        - "copy_files_to_thisrun"
        - "write_env"
@@ -1576,9 +1576,9 @@ oifs:
        - "copy_files_to_work"
        - "report_missing_files"
        - "compute_and_log_file_checksums"
-       # see https://github.com/esm-tools/esm_tools/discussions/774
-       # - "add_vcs_info"
-       #- "check_vcs_info_against_last_run"
+       - "add_vcs_info"
+       - "check_vcs_info_against_last_run"
+       - "_write_finalized_config"
        - "database_entry"
     # this does not work as expected, solution is work in progress
     #   - "postprocess"

@@ -340,3 +340,53 @@ def add_esm_runscripts_defaults_to_config(config):
     config = esm_parser.new_deep_update(config, default_config)
 
     return config
+
+
+def set_default_model_dirs(config):
+    """
+    Give every component a ``model_dir`` if it does not define one, so that it can
+    be used in the YAML files (``${model_dir}``, ``${<component>.model_dir}``) and by
+    the source snapshot and VCS info, which need to know where each component is
+    installed.
+
+    The default follows the layout ``esm_master`` installs models with:
+
+    - A single component: ``${general.model_dir}``
+    - Several components (coupled setups, but also e.g. fesom-recom, which is
+      flagged ``standalone``): ``${general.model_dir}/${<component>.destination}``
+      if the component defines ``destination``, otherwise
+      ``${general.model_dir}/<component>-${<component>.version}``. A
+      ``destination`` set only in a ``choose_`` block is not seen here, so such
+      components need to set ``model_dir`` themselves.
+
+    A ``model_dir`` set by the runscript, the component or the setup always wins,
+    also if it is set in a ``choose_`` block, as those are resolved later. Nothing is
+    set if ``general.model_dir`` is not defined, as the default would not resolve.
+
+    Input
+    -----
+    config : dict, esm_parser.ConfigSetup
+        ConfigSetup object containing the information of the current simulation
+
+    Returns
+    -------
+    config : dict, esm_parser.ConfigSetup
+        ConfigSetup object containing the information of the current simulation with
+        a ``model_dir`` for every component
+    """
+    general = config["general"]
+    if "model_dir" not in general:
+        return config
+    models = general.get("models", [])
+    for model in models:
+        model_config = config.get(model)
+        if not isinstance(model_config, dict) or "model_dir" in model_config:
+            continue
+        if len(models) == 1:
+            # Standalone case
+            model_config["model_dir"] = "${general.model_dir}"
+        elif "destination" in model_config:
+            model_config["model_dir"] = f"${{general.model_dir}}/${{{model}.destination}}"
+        else:
+            model_config["model_dir"] = f"${{general.model_dir}}/{model}-${{{model}.version}}"
+    return config

@@ -238,7 +238,7 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
     echo " * generating latest_discharge.nc"
     echo "PISM_DISCHARGE_FILE: ${pism_discharge_file}"
 
-    cdo -timmean -selname,tendency_of_ice_amount_due_to_discharge \
+    cdo -ymonmean -selname,tendency_of_ice_amount_due_to_discharge \
         -setgrid,${ICE_COUPLE_DIR}/ice.griddes ${pism_discharge_file} ${ICE_COUPLE_DIR}/latest_discharge.nc \
         || { echo " * ERROR: cdo failed to create ${ICE_COUPLE_DIR}/latest_discharge.nc"; exit 42; }
 

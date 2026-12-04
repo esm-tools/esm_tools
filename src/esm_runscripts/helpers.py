@@ -373,7 +373,7 @@ def get_all_git_info(path):
         A dictionary with the following information: git hash, branch name, differences, .....
     """
     git_info = {
-        "path": path,
+        "path": str(path),
         "hash": get_git_hash(path),
         "branch_name": get_git_branch(path),
         # NOTE(PG): Dumping to YAML is not friendly with colors, it seems...

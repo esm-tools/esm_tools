@@ -282,6 +282,9 @@ fesom:
 #       - fesom/fesom.io.yaml
 
 lpj_guess:
+    # Own source folder (not the whole setup), like oifs and fesom; bin/ stays shared
+    model_dir: ${general.model_dir}/lpj_guess
+    setup_dir: ${general.model_dir}
     #comp_command: "mkdir -p build; cd build; cmake .. -DOASIS=ON -DCMAKE_BUILD_TYPE=DEBUG; make -j8; cd .." #original comp_command.
     comp_command: "mkdir -p build; cd build; cmake .. -DOASIS=ON -DCMAKE_BUILD_TYPE=RELEASE;
         make -j8; cd .."                                                                                          #without debug.
@@ -437,6 +440,8 @@ xios:
     omp_num_threads: ${computer.partitions.compute.cores_per_node}
 
 rnfmap:
+    # Own source folder (not the whole setup), like oifs and fesom above
+    model_dir: ${general.model_dir}/rnfmap
     pool_dir: ${general.pool_dir}
     runoff_maps_name: _${fesom.resolution}
 

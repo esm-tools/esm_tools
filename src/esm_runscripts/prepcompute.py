@@ -130,21 +130,33 @@ def snapshot_model_sources(config):
     """
     Snapshots the source tree of every model/component in
     ``config["general"]["models"]`` (see :func:`snapshot_model_source`) and
-    repoints ``config[model]["model_dir"]`` at the snapshot.
+    stores the path of the snapshot in ``config[model]["model_dir_snapshot"]``,
+    which ``add_vcs_info`` reads. ``model_dir`` itself is left untouched, as it
+    is still where the binaries and other files are taken from.
+
+    Components sharing a ``model_dir`` (e.g. jsbach and echam) share one
+    snapshot instead of copying the same tree twice.
 
     This runs on every segment, not just the first: the snapshot is only
     populated once (on whichever segment first finds it missing), but every
-    segment needs to repoint ``model_dir`` at it, since ``config`` is
-    rebuilt from scratch each run and would otherwise keep resolving
-    ``model_dir`` back to the shared, mutable location.
+    segment needs ``model_dir_snapshot``, since ``config`` is rebuilt from
+    scratch each run.
     """
+    snapshot_of_model_dir = {}
     for model in config.get("general", {}).get("models", []):
         version = config.get(model, {}).get("version")
         if not version:
             continue
-        snapshot_dir = snapshot_model_source(config, model, version)
+        model_dir = config[model].get("model_dir")
+        shared_key = os.path.realpath(model_dir) if model_dir else None
+        if shared_key in snapshot_of_model_dir:
+            snapshot_dir = snapshot_of_model_dir[shared_key]
+        else:
+            snapshot_dir = snapshot_model_source(config, model, version)
+            if shared_key:
+                snapshot_of_model_dir[shared_key] = snapshot_dir
         if snapshot_dir:
-            config[model]["model_dir"] = snapshot_dir
+            config[model]["model_dir_snapshot"] = snapshot_dir
     return config
 
 

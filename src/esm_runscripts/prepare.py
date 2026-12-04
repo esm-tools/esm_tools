@@ -538,13 +538,15 @@ def add_vcs_info(config):
     Adds version control system information in a plain text yaml file under the
     experiment log directory for both the models and the esm-tools.
 
-    ``config[model]["model_dir"]`` is expected to already point at the
-    experiment's own frozen source snapshot (see
-    ``esm_runscripts.prepcompute.snapshot_model_sources``), rather than at the
-    shared, mutable central model checkout. That snapshot is created once per
-    experiment and reused for every subsequent segment, so the VCS info
-    recorded here is stable for the lifetime of the experiment, even if the
-    shared checkout keeps moving on underneath it.
+    The VCS info of a model is read from the experiment's own frozen source
+    snapshot in ``config[model]["model_dir_snapshot"]`` (see
+    ``esm_runscripts.prepcompute.snapshot_model_sources``), rather than from the
+    shared, mutable central model checkout in ``config[model]["model_dir"]``.
+    That snapshot is created once per experiment and reused for every
+    subsequent segment, so the VCS info recorded here is stable for the
+    lifetime of the experiment, even if the shared checkout keeps moving on
+    underneath it. Without a snapshot (``general.snapshot_model_src_dirs`` not
+    set), ``model_dir`` is read directly.
 
     This writes the VCS info to two places:
 
@@ -589,11 +591,11 @@ def add_vcs_info(config):
             vcs_versions[model] = last_vcs_info["vcs"][model]
             continue
         logger.debug(f"Locating {model}")
-        try:
-            model_dir = config[model]["model_dir"]
-        except KeyError:
-            # XIOS does not seem to define model_dir? Jan? What?
-            vcs_versions[model] = f"Unable to locate model_dir for {model}."
+        model_dir = config[model].get("model_dir_snapshot") or config[model].get(
+            "model_dir"
+        )
+        if not model_dir:
+            vcs_versions[model] = f"No model_dir defined for {model}."
             continue
         if helpers.is_git_repo(model_dir):
             vcs_versions[model] = helpers.get_all_git_info(model_dir)
@@ -667,8 +669,9 @@ def check_vcs_info_against_last_run(config):
     between segments (another user's commit, a rebuild, ...) produced a
     false-positive difference and killed an otherwise-correct run.
 
-    Now that ``config[model]["model_dir"]`` points at a per-experiment
-    snapshot that is created once and reused for every segment (see
+    Now that the VCS info is read from a per-experiment snapshot
+    (``config[model]["model_dir_snapshot"]``) that is created once and reused
+    for every segment (see
     ``esm_runscripts.prepcompute.snapshot_model_sources``), the VCS info
     should be identical across all segments of the same experiment. So
     instead we compare against the experiment's own first-run ("initial")

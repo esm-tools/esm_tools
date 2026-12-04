@@ -92,7 +92,6 @@ recom:
       - build/librecom.a
     contact: "miguel.andres-martinez(at)awi.de, ozgur.gurses(at)awi.de"
 
-    model_dir: "NONE"
     setup_dir: "${model_dir}"
     bin_dir: "${setup_dir}/bin"
     data_path: ""

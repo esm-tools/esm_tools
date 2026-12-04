@@ -90,7 +90,8 @@ Run-time variables
    lresume,             <component>,            Boolean to indicate whether the run is an initial run or a restart.
    mail_type,           general/computer,       "Value for the SBATCH flag ``--mail-type`` (see https://slurm.schedmd.com/sbatch.html#OPT_mail-type)"
    mail_user,           general/computer,       "Value for the SBATCH flag ``--mail-user`` (see https://slurm.schedmd.com/sbatch.html#OPT_mail-user)"
-   model_dir,           general/<component>,    "Absolute path of the model directory (where it was installed by `esm_master`)."
+   model_dir,           general/<component>,    "Absolute path of the model directory (where it was installed by `esm_master`). Set ``general.model_dir`` to the installation; a component without its own ``model_dir`` defaults to ``${general.model_dir}`` if it is the only component, or to ``${general.model_dir}/${<component>.destination}`` (``${general.model_dir}/<component>-<version>`` if the component has no ``destination``) if there are several. Can be overwritten per component in the runscript or the yaml files. Components without a repository of their own point at their host's (e.g. ``jsbach: model_dir: ${echam.model_dir}``)."
+   model_dir_snapshot,  <component>,            "Path of the per-experiment copy of ``model_dir`` made when ``general.snapshot_model_src_dirs`` is ``True``, from which the version control information is recorded. Set internally, not meant to be defined by the user."
    namelists,           <component>,            "List of namelist files required for the model."
    namelist_changes,    <component>,            "Functionality to handle changes in the namelists from the yaml files (see :ref:`yaml:Changing Namelists`)."
    nproc,               <component>,            Number of processors to use for the model.

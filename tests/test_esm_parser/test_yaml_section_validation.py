@@ -105,3 +105,34 @@ def test_error_message_names_source_file(tmp_path):
     combined = "\n".join(output)
     assert "rogue_key" in combined
     assert "bad_further_reading.yaml" in combined
+
+
+# ---------------------------------------------------------------------------
+# validate_config_sections: driver sections of an iterative coupling
+# ---------------------------------------------------------------------------
+
+DRIVER = (
+    "general:\n  iterative_coupling: {flag}\n"
+    "model1:\n  setup_name: awiesm\n  runscript: awiesm.yaml\n"
+    "model2:\n  setup_name: pism_nh\n  runscript: pism_nh.yaml\n"
+)
+
+
+def test_iterative_coupling_driver_sections_pass(tmp_path):
+    """model1, model2, ... are valid sections when iterative_coupling is on."""
+    yaml_path = write_yaml(tmp_path, "driver.yaml", DRIVER.format(flag="True"))
+    loaded = yaml_file_to_dict(yaml_path)
+    loaded["general"].update(make_valid_keys(model_names=["fesom"]))
+
+    # Must not raise
+    validate_config_sections(loaded)
+
+
+def test_model_sections_without_iterative_coupling_fail(tmp_path):
+    """Without iterative_coupling, model1 is an ordinary unknown key."""
+    yaml_path = write_yaml(tmp_path, "driver.yaml", DRIVER.format(flag="False"))
+    loaded = yaml_file_to_dict(yaml_path)
+    loaded["general"].update(make_valid_keys(model_names=["fesom"]))
+
+    with pytest.raises(SystemExit):
+        validate_config_sections(loaded)

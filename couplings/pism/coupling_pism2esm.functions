@@ -157,6 +157,24 @@ pism2esm() {
         "${ISM_OROG_PY:-python3}" "${_usurf_py}" \
             "${_geom_out}" "${_icmgg}" "${COUPLE_DIR}/antar_pism2ece.nc" \
             || _orog_fail "make_usurf_oifs"
+
+        # Subgrid orography for the gravity-wave drag, from the same surface and
+        # applied in the footprint make_usurf_oifs has just written. Same
+        # failure path: a missing file here would otherwise park the AWI chain.
+        if [[ "x${ISM_SSO_COUPLED:-0}" == "x1" ]]; then
+            couple_timer "pism2esm: subgrid orography"
+            _sso_py=${FUNCTION_PATH}/make_sso_oifs.py
+            [ -f "${_sso_py}" ] || _orog_fail "${_sso_py} not found"
+            [ -f "${ISM_SSO_FINE_OROGRAPHY}" ] \
+                || _orog_fail "ism_sso_fine_orography >>${ISM_SSO_FINE_OROGRAPHY}<< not found"
+            [ -f "${ISM_SSO_OCP_TOOL_DIR}/ocp_tool/subgrid_oro_lott_miller.py" ] \
+                || _orog_fail "ism_sso_ocp_tool_dir >>${ISM_SSO_OCP_TOOL_DIR}<< has no ocp_tool/subgrid_oro_lott_miller.py"
+            "${ISM_OROG_PY:-python3}" "${_sso_py}" \
+                "${_geom_out}" "${_icmgg}" "${COUPLE_DIR}/antar_pism2ece.nc" \
+                "${ISM_SSO_FINE_OROGRAPHY}" "${ISM_SSO_OCP_TOOL_DIR}" \
+                || _orog_fail "make_sso_oifs"
+            unset _sso_py
+        fi
         unset _usurf_py _icmgg _exp_dir _d
     fi
 

@@ -97,6 +97,7 @@ Run-time variables
    nproca/nprocb,       <component>,            "Number of processors for different MPI tasks/ranks. Incompatible with ``nproc``."
    nnodes_envvar,       computer,               "Name of the environment variable holding the number of allocated nodes (e.g. ``SLURM_JOB_NUM_NODES``)."
    omp_num_threads,     <component>,            "A variable to control the number of OpenMP threads used by a component during an heterogeneous parallelization run. This variable **has to be defined inside the section of the components** for which OpenMP needs to be used. This variable will be ignored if ``computer.heterogeneous_parallelization`` is not set to ``true``."
+   parallel_file_checksums,     general,        "Controls how the file checksums (``compute_file_checksums: True``) are parallelized. Same options as ``parallel_file_movements``, whose value it takes by default. See :ref:`esm_runscripts:File checksums`."
    parallel_file_movements,     general,        "Controls how file movements are parallelized. ``""dask""`` (default) distributes I/O across all compute nodes via a Dask cluster, ``""threads""`` uses local threads on a single node, ``False`` runs sequentially. See :ref:`esm_runscripts:Parallel File Movements`."
    pool_dir,            general,                "Path to the pool directory to read in mesh data, forcing files, inputs, etc."
    post_processing,     <component>,            Boolean to indicate whether to run postprocessing or not.
@@ -122,7 +123,7 @@ movements. See :ref:`esm_runscripts:Parallel File Movements` for usage details.
    :header: Key, Section, Description
    :widths: 10, 10, 80
 
-   actions,              dask,           "List of actions that trigger Dask cluster initialization (default: ``[""parallel_file_movements""]``)."
+   actions,              dask,           "List of actions that trigger Dask cluster initialization (default: ``[""parallel_file_movements"", ""parallel_file_checksums""]``)."
    client_timeout,       dask,           "Timeout in seconds when probing the Dask scheduler status (default: ``0.05``)."
    init_scheduler_cmd,   dask,           "Shell command to start the Dask scheduler. Defined per batch system (e.g. in ``slurm.yaml``)."
    init_workers_cmd,     dask,           "Shell command to start the Dask workers. Defined per batch system (e.g. in ``slurm.yaml``)."

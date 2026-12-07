@@ -38,6 +38,8 @@ compare_files = {
     in each ``resources/runscripts/<model>`` folder.
 """
 
+SRC_DIR = os.path.dirname(os.path.realpath(__file__))
+
 # Coded by @pgierz, but not finished, therefore commented.
 # class Comparison:
 #    """Compares two ESM Tools files"""
@@ -367,7 +369,8 @@ def run_test(info):
                                 f"echo {'='*10}; echo {imodel}; echo {'='*10}; "
                                 f"esm_runscripts "
                                 f"{os.path.dirname(v['path'])}/{mdata['script']} "
-                                f"-e {script} --open-run {check_flag}{computer_flag}"
+                                f"-e {script} --open-run {check_flag}{computer_flag} "
+                                f"-m {SRC_DIR}/test_defaults.yaml"
                             )
                 # Export test variables and run the simulation
                 env_vars = [
@@ -377,7 +380,8 @@ def run_test(info):
                 ]
                 run_command = (
                     f"esm_runscripts {v['path']} -e {script} --open-run "
-                    f"{check_flag}{computer_flag}{additional_actions}"
+                    f"{check_flag}{computer_flag} -m {SRC_DIR}/test_defaults.yaml"
+                    f"{additional_actions}"
                 )
                 out = sh(run_command, env_vars)
 

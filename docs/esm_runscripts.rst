@@ -399,6 +399,21 @@ To disable parallel file movements entirely (serial):
    general:
        parallel_file_movements: False
 
+File checksums
+~~~~~~~~~~~~~~
+
+When ``compute_file_checksums: True`` is set in the ``general`` section, the md5
+checksums of the files in the ``work`` directory are computed using the same
+parallelization approach. The mode is controlled by
+``general.parallel_file_checksums``, which accepts the same values as
+``parallel_file_movements`` (``"dask"``, ``"threads"`` or ``False``):
+
+.. code-block:: yaml
+
+   general:
+       compute_file_checksums: True
+       parallel_file_checksums: "dask"
+
 Which mode should I use?
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -461,7 +476,7 @@ defaults but can be tuned in your runscript:
      - Full path to the Dask scheduler JSON file used for client
        connections.
    * - ``dask.actions``
-     - ``["parallel_file_movements"]``
+     - ``["parallel_file_movements", "parallel_file_checksums"]``
      - List of actions that trigger Dask cluster initialization.
 
 The Dask scheduler and worker launch commands are defined per batch system

@@ -340,9 +340,6 @@ def get_rel_paths_compare_files(info, cfile, v, this_test_dir):
     # Initialize ``subpaths`` list
     subpaths = []
 
-    # If it's not run in GitHub (but in an HPC) also check the prepcompute_filelist log
-    if not info["in_github"]:
-        some_compare_files.append("prepcompute_filelist")
     # If the file type is ``comp-``, append all the files that match that string to
     # ``subpaths``
     if cfile == "comp-":
@@ -351,6 +348,28 @@ def get_rel_paths_compare_files(info, cfile, v, this_test_dir):
                 subpaths.append(f"{this_test_dir}/{f}")
         if len(subpaths) == 0:
             logger.error("\t\tNo 'comp-*.sh' file found!")
+    # ``prepcompute_filelist`` (only in HPCs, not in GitHub): take the yaml file with
+    # the file checksums from every ``run_`` folder (not only the first one), so that
+    # all the runs of the experiment are tracked. The datestamp is kept in the target
+    # name, so the files of different runs do not collide in ``last_tested``
+    elif cfile == "prepcompute_filelist" and not info["in_github"]:
+        ldir = sorted(os.listdir(f"{user_info['test_dir']}/{this_test_dir}"))
+        for f in ldir:
+            if "run_" in f:
+                cf_path = f"{this_test_dir}/{f}/log/"
+                cfiles = sorted(
+                    glob.glob(f"{user_info['test_dir']}/{cf_path}/*{cfile}*")
+                )
+                for cf in cfiles:
+                    if os.path.isfile(cf) and not os.path.islink(cf):
+                        subpaths.append(f"{cf_path}{os.path.basename(cf)}")
+        # If not found in any ``run_`` folder, try in the general directory
+        if len(subpaths) == 0:
+            cf_path = f"{this_test_dir}/log/"
+            cfiles = sorted(glob.glob(f"{user_info['test_dir']}/{cf_path}/*{cfile}*"))
+            for cf in cfiles:
+                if os.path.isfile(cf) and not os.path.islink(cf):
+                    subpaths.append(f"{cf_path}{os.path.basename(cf)}")
     # If the file type matches ``.run`` or ``finished_config``, append all the files
     # that match that string to ``subpaths``. These files are taken always from the
     # first ``run_`` folder so that a check test and an actual test files are
@@ -362,7 +381,6 @@ def get_rel_paths_compare_files(info, cfile, v, this_test_dir):
             # taskset rank placement, only written for taskset runs
             "rank_placement": "work",
             "finished_config": "config",
-            "prepcompute_filelist": "log",
         }
         ctype = files_to_folders[cfile]
         ldir = os.listdir(f"{user_info['test_dir']}/{this_test_dir}")

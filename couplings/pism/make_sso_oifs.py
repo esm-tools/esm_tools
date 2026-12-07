@@ -1,42 +1,32 @@
 #!/usr/bin/env python
 """Build the OIFS subgrid orography (sdor, isor, anor, slor) from PISM's surface.
 
-make_usurf_oifs.py hands OIFS PISM's surface as the grid-scale orography. The
-gravity-wave drag also reads four subgrid fields, which describe the
-orography between about 5 km and the OIFS grid length, and without this they
-stay whatever the initial ICMGG had: modern Antarctica, whatever PISM does.
-This script recomputes them every leg and writes them next to usurf_oifs, as
-sdor_oifs, isor_oifs, anor_oifs and slor_oifs. suorog reads them where
-usurf_oifs > 0 and callpar puts them into the surface buffer.
+make_usurf_oifs.py hands OIFS PISM's surface as the grid-scale orography; the
+gravity-wave drag also reads four subgrid fields, which would otherwise stay
+the initial ICMGG's modern Antarctica. This script recomputes them every leg
+and writes them next to usurf_oifs as sdor_oifs, isor_oifs, anor_oifs and
+slor_oifs, which suorog reads where usurf_oifs > 0.
 
-That region is the whole PISM domain, open ocean included: make_usurf_oifs
-floors usurf_oifs at EPS (0.01 m) wherever PISM covers a cell. The PISM-based
-values are therefore written only where they mean something, at OIFS land
-cells (lsm > 0.5) on which PISM has a surface above sea level
-(usurf_oifs > MIN_SURFACE). Every other cell gets the ICMGG's own values, so
-OIFS overwrites them with what it already had. Without this, open ocean got
-anor 0 instead of the ICMGG's value, cells that OIFS calls ocean but PISM
-ice got drag, and land that PISM puts at sea level (the tip of the Antarctic
-Peninsula) lost its relief to the anomaly method.
+That region is the whole PISM domain, open ocean included, because
+make_usurf_oifs floors usurf_oifs at EPS (0.01 m) wherever PISM covers a cell.
+The PISM-based values are written only at OIFS land cells (lsm > 0.5) on which
+PISM has a surface above MIN_SURFACE; every other cell gets the ICMGG's own
+values. Without this, open ocean got anor 0, cells that OIFS calls ocean but
+PISM ice got drag, and land PISM puts at sea level lost its relief.
 
-The statistics are ocp-tool's Lott and Miller computation
-(ocp_tool/subgrid_oro_lott_miller.py, validated against ECMWF's
-climate.v020), not a second implementation. PISM's 8 km grid cannot supply
-them on its own: most of the band they describe is finer than PISM. So the
-fine orography stays a 1 arc-minute DEM (ETOPO1 Ice) and PISM enters only as
-the change it has made at its own resolution:
+The computation is ocp-tool's Lott and Miller (compute_sso in
+ocp_tool/subgrid_oro_lott_miller.py). PISM's 8 km grid cannot supply the
+5 km to grid-length band alone, so the fine orography stays a 1 arc-minute
+DEM (ETOPO1 Ice) and PISM enters through projected_surface_delta as the
+change it has made at its own resolution:
 
-    D     = max(usurf_PISM, 0) - (DEM clipped at 0, averaged onto PISM cells)
-    h     = DEM + bilinear(D)
+    D = max(usurf_PISM, 0) - (DEM clipped at 0, averaged onto PISM cells)
+    h = DEM + bilinear(D)
 
-The DEM keeps the texture PISM does not resolve; everything PISM resolves is
-PISM's. Where PISM's surface matches the DEM, D is zero and the fields come out
-as for the modern DEM. Outside the PISM domain D is zero, and at the domain
-edge, which lies in the ocean, both terms are zero, so there is no seam.
-
-The DEM's sub-8 km texture is the modern ice surface's. Where the ice retreats
-and leaves rough bedrock, that texture is too smooth; the 8 km and coarser
-part of the new relief is still PISM's.
+D is zero outside the PISM domain and wherever PISM matches the DEM. The
+sub-8 km texture stays the modern ice surface's, too smooth where the ice
+retreats from rough bedrock. This script supplies only the PISM specifics:
+its surface, its CRS and the flip of its y axis.
 
 Usage:
   make_sso_oifs.py <latest_ice_geometry.nc> <ICMGG*INIT> <out_pism2ece.nc> \\
@@ -71,88 +61,17 @@ FIELDS = (
 MIN_SURFACE = 1.0
 
 
-def icmgg_field(icmgg_path, param):
-    """One gridpoint field from the ICMGG, by paramId."""
-    import eccodes as ec
-
-    with open(icmgg_path, "rb") as f:
-        while True:
-            gid = ec.codes_grib_new_from_file(f)
-            if gid is None:
-                return None
-            try:
-                if ec.codes_get(gid, "paramId") == param:
-                    return np.asarray(ec.codes_get_values(gid), dtype=float)
-            finally:
-                ec.codes_release(gid)
-
-
-def pism_delta(usurf, x, y, fine, prefilter_arcmin=3.0):
-    """compute_sso delta that replaces the DEM's large scales by PISM's.
-
-    The reference is the DEM as compute_sso sees it, clipped at sea level and
-    block-averaged to the same prefilter, then averaged onto PISM cells. Both
-    sides of D are therefore surfaces at PISM's resolution, and the bilinear
-    D added back carries no structure finer than PISM's grid.
-    """
+def pism_xy():
+    """lon, lat -> PISM's own (x, y): EPSG:3031 with y negated, see pism_lonlat."""
     from pyproj import Transformer
-    from scipy.interpolate import RegularGridInterpolator
 
     to_pism = Transformer.from_crs(LONLAT_CRS, PISM_CRS, always_xy=True)
-    _, lat_p = pism_lonlat(x, y)
-    lat_hi = float(np.nanmax(lat_p)) + 0.5
 
-    # The DEM rows the PISM domain reaches, prefiltered as compute_sso does.
-    ds, flat, flon = fine.open()
-    try:
-        src_arcmin = 360.0 * 60.0 / len(flon)
-        blk = max(int(round(prefilter_arcmin / src_arcmin)), 1)
-        ny2 = (len(flat) // blk) * blk
-        nx2 = (len(flon) // blk) * blk
-        nrow = int(np.searchsorted(flat[:ny2], lat_hi))
-        nrow = min(((nrow + blk - 1) // blk) * blk, ny2)
-        h = np.asarray(ds[fine.variable][:nrow, :nx2], dtype=np.float32)
-    finally:
-        ds.close()
-    h = np.maximum(h, 0.0)
-    h = h.reshape(nrow // blk, blk, nx2 // blk, blk).mean(axis=(1, 3))
-    blat = flat[:nrow].reshape(-1, blk).mean(axis=1)
-    blon = flon[:nx2].reshape(-1, blk).mean(axis=1)
+    def transform(lon, lat):
+        X, Y = to_pism.transform(lon, lat)
+        return X, -Y
 
-    # Each DEM point into the PISM cell holding it. PISM's own y is the
-    # negative of the projected coordinate (see pism_lonlat).
-    LON, LAT = np.meshgrid(blon, blat)
-    X, Yc = to_pism.transform(LON, LAT)
-    dx, dy = x[1] - x[0], y[1] - y[0]
-    i = np.rint((X - x[0]) / dx).astype(np.int64)
-    j = np.rint((-Yc - y[0]) / dy).astype(np.int64)
-    inside = (i >= 0) & (i < x.size) & (j >= 0) & (j < y.size)
-    cell = j[inside] * x.size + i[inside]
-    count = np.bincount(cell, minlength=x.size * y.size).reshape(y.size, x.size)
-    total = np.bincount(cell, weights=h[inside].astype(np.float64),
-                        minlength=x.size * y.size).reshape(y.size, x.size)
-
-    surface = np.maximum(np.where(np.isfinite(usurf), usurf, 0.0), 0.0)
-    D = np.where(count > 0, surface - total / np.maximum(count, 1), 0.0)
-    print(f"  PISM minus DEM at PISM resolution: mean {D[count > 0].mean():.1f} m, "
-          f"RMS {np.sqrt((D[count > 0] ** 2).mean()):.1f} m, "
-          f"range [{D.min():.0f}, {D.max():.0f}] m, over {int((count > 0).sum())} cells")
-
-    # Ascending axes for the interpolator.
-    ox, oy = np.argsort(x), np.argsort(y)
-    interp = RegularGridInterpolator((y[oy], x[ox]), D[np.ix_(oy, ox)],
-                                     bounds_error=False, fill_value=0.0)
-
-    def delta(lat, lon):
-        out = np.zeros((lat.size, lon.size), dtype=np.float32)
-        rows = np.nonzero(lat <= lat_hi)[0]
-        if rows.size:
-            LONr, LATr = np.meshgrid(lon, lat[rows])
-            Xr, Ycr = to_pism.transform(LONr, LATr)
-            out[rows] = interp((-Ycr, Xr)).astype(np.float32)
-        return out
-
-    return delta
+    return transform
 
 
 def main():
@@ -163,8 +82,9 @@ def main():
 
     sys.path.insert(0, ocp_tool_dir)
     try:
+        from ocp_tool.paleo_input import read_grib_field
         from ocp_tool.subgrid_oro_lott_miller import (
-            FineOrography, compute_sso, read_target_grid,
+            FineOrography, compute_sso, projected_surface_delta, read_target_grid,
         )
     except ImportError as err:
         raise SystemExit(f"make_sso_oifs: cannot import ocp-tool from "
@@ -183,13 +103,13 @@ def main():
     if footprint.size != grid.size:
         raise SystemExit(f"make_sso_oifs: usurf_oifs has {footprint.size} points, "
                          f"{os.path.basename(icmgg_path)} has {grid.size}")
-    lsm = icmgg_field(icmgg_path, 172)
+    lsm = read_grib_field(icmgg_path, 172)[0]
     if lsm is None:
         raise SystemExit(f"make_sso_oifs: no land-sea mask (172) in {icmgg_path}")
     # The ICMGG's own fields, written wherever the PISM-based ones do not apply.
     stock = {}
     for _, key, _, _, param in FIELDS:
-        stock[key] = icmgg_field(icmgg_path, param)
+        stock[key] = read_grib_field(icmgg_path, param)[0]
         if stock[key] is None:
             raise SystemExit(f"make_sso_oifs: no paramId {param} ({key}) in {icmgg_path}")
     use = footprint & (lsm > 0.5) & (usurf_oifs > MIN_SURFACE)
@@ -197,7 +117,9 @@ def main():
     usurf, x, y, how = read_pism_surface(geom_path)
     print(f"make_sso_oifs: PISM surface from {how}, DEM {dem_path}")
     fine = FineOrography(dem_path)
-    delta = pism_delta(usurf, x, y, fine)
+    _, lat_p = pism_lonlat(x, y)
+    delta = projected_surface_delta(x, y, usurf, fine, pism_xy(),
+                                    float(np.nanmax(lat_p)), verbose=True)
     sso = compute_sso(fine, grid, delta=delta, land_fraction=lsm, verbose=True)
 
     # What the run had before, for the log: the same cells in the ICMGG.

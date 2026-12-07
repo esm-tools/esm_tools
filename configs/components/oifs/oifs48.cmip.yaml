@@ -78,6 +78,18 @@ oifs:
                                 LCMIP_STRATAER_CMIP7: True
                                 LCMIP_STRATAER_BCKGD: False
                                 NCMIPFIXYR: '${spinup_year}'
+                "piClim-4xco2":
+                    spinup_year: 1850
+                    add_namelist_changes:
+                        fort.4:
+                            NAMECECMIP:
+                                NCMIPFIXYR: '${spinup_year}'
+                                LANxCO2: true
+                                RNxCO2: 4.0
+                            NAERAD:
+                                LCMIP_STRATAER_CMIP7: True
+                                LCMIP_STRATAER_BCKGD: False
+                                NCMIPFIXYR: '${spinup_year}'
                     
             add_namelist_changes:
                 fort.4:

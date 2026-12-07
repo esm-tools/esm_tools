@@ -29,7 +29,17 @@ def prepare_environment(config):
             # fesom side it never sees OCP_WEIGHTGEN_DRIVER_PY, so the
             # interpreter has to be named here.
             "ISM_OROG_PY": config["general"].get("ism_orog_python", "python3"),
-            "DOWNSCALE_TEMP": 1, 
+            # Subgrid orography from PISM's surface. With it on (and
+            # ism_orog_coupled), pism2esm also writes sdor/isor/anor/slor_oifs
+            # into {prefix}_pism2ece.nc (make_sso_oifs.py) and OpenIFS applies
+            # them inside the footprint at the next leg's init. An OpenIFS
+            # without that reader ignores them. Off by default: it needs a 1'
+            # DEM (ETOPO1 Ice) and an ocp-tool checkout for the Lott and Miller
+            # statistics, and ism_orog_python has to have scipy. ~45 s, 2 GB.
+            "ISM_SSO_COUPLED": int(bool(config["general"].get("ism_sso_coupled", False))),
+            "ISM_SSO_FINE_OROGRAPHY": config["general"].get("ism_sso_fine_orography", ""),
+            "ISM_SSO_OCP_TOOL_DIR": config["general"].get("ism_sso_ocp_tool_dir", ""),
+            "DOWNSCALE_TEMP": 1,
             "DOWNSCALING_LAPSE_RATE": config[config["general"]["setup_name"]].get("lapse_rate", -0.005),
             "DOWNSCALE_PRECIP": config[config["general"]["setup_name"]].get("downscale_precip", 1),
             "VERSION_pism": config[config["general"]["setup_name"]]["version"].replace("github", "").replace("index", "").replace("snowflake", "")[:3],

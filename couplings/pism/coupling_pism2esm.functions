@@ -166,9 +166,14 @@ pism2esm() {
             _sso_py=${FUNCTION_PATH}/make_sso_oifs.py
             [ -f "${_sso_py}" ] || _orog_fail "${_sso_py} not found"
             [ -f "${ISM_SSO_FINE_OROGRAPHY}" ] \
-                || _orog_fail "ism_sso_fine_orography >>${ISM_SSO_FINE_OROGRAPHY}<< not found"
-            [ -f "${ISM_SSO_OCP_TOOL_DIR}/ocp_tool/subgrid_oro_lott_miller.py" ] \
-                || _orog_fail "ism_sso_ocp_tool_dir >>${ISM_SSO_OCP_TOOL_DIR}<< has no ocp_tool/subgrid_oro_lott_miller.py"
+                || _orog_fail "ism_sso_fine_orography >>${ISM_SSO_FINE_OROGRAPHY}<< not found; set general.ism_sso_fine_orography to ETOPO1_Ice_c_gmt4.grd, or general.ism_sso_coupled: false"
+            if [[ -n "${ISM_SSO_OCP_TOOL_DIR}" ]]; then
+                [ -f "${ISM_SSO_OCP_TOOL_DIR}/ocp_tool/subgrid_oro_lott_miller.py" ] \
+                    || _orog_fail "ism_sso_ocp_tool_dir >>${ISM_SSO_OCP_TOOL_DIR}<< has no ocp_tool/subgrid_oro_lott_miller.py"
+            else
+                "${ISM_OROG_PY:-python3}" -s -c "import ocp_tool.subgrid_oro_lott_miller" 2>/dev/null \
+                    || _orog_fail "${ISM_OROG_PY:-python3} cannot import ocp_tool; install ocp-tool into it (pip install --no-deps git+https://github.com/JanStreffing/ocp-tool.git@<sha>), set general.ism_sso_ocp_tool_dir to a checkout, or general.ism_sso_coupled: false"
+            fi
             "${ISM_OROG_PY:-python3}" "${_sso_py}" \
                 "${_geom_out}" "${_icmgg}" "${COUPLE_DIR}/antar_pism2ece.nc" \
                 "${ISM_SSO_FINE_OROGRAPHY}" "${ISM_SSO_OCP_TOOL_DIR}" \

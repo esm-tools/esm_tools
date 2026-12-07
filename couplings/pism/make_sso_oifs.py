@@ -30,7 +30,10 @@ its surface, its CRS and the flip of its y axis.
 
 Usage:
   make_sso_oifs.py <latest_ice_geometry.nc> <ICMGG*INIT> <out_pism2ece.nc> \\
-                   <fine DEM> <ocp-tool checkout>
+                   <fine DEM> [<ocp-tool checkout>]
+
+Without a checkout, or with an empty one, ocp-tool is imported from the
+python that runs this script.
 
 <out_pism2ece.nc> must already carry usurf_oifs (make_usurf_oifs.py runs first);
 OIFS applies these fields where usurf_oifs > 0.
@@ -75,12 +78,14 @@ def pism_xy():
 
 
 def main():
-    if len(sys.argv) < 6:
+    if len(sys.argv) < 5:
         raise SystemExit(__doc__)
-    geom_path, icmgg_path, out_path, dem_path, ocp_tool_dir = sys.argv[1:6]
+    geom_path, icmgg_path, out_path, dem_path = sys.argv[1:5]
+    ocp_tool_dir = sys.argv[5] if len(sys.argv) > 5 else ""
     t0 = time.time()
 
-    sys.path.insert(0, ocp_tool_dir)
+    if ocp_tool_dir:
+        sys.path.insert(0, ocp_tool_dir)
     try:
         from ocp_tool.paleo_input import read_grib_field
         from ocp_tool.subgrid_oro_lott_miller import (
@@ -88,7 +93,7 @@ def main():
         )
     except ImportError as err:
         raise SystemExit(f"make_sso_oifs: cannot import ocp-tool from "
-                         f"{ocp_tool_dir}: {err}")
+                         f"{ocp_tool_dir or sys.executable}: {err}")
 
     if not os.path.exists(out_path):
         raise SystemExit(f"make_sso_oifs: {out_path} missing; make_usurf_oifs "

@@ -178,6 +178,30 @@ pism2esm() {
         "${ISM_OROG_PY:-python3}" "${_usurf_py}" \
             "${_geom_out}" "${_icmgg}" "${_orog_out}" \
             || _orog_fail "$(basename ${_usurf_py} .py)"
+
+        # Subgrid orography for the gravity-wave drag, from the same surface and
+        # applied in the footprint the writer above has just put into _orog_out
+        # (make_usurf_oifs, or make_pism2ece_region for a second ice sheet). Same
+        # failure path: a missing file here would otherwise park the AWI chain.
+        if [[ "x${ISM_SSO_COUPLED:-0}" == "x1" ]]; then
+            couple_timer "pism2esm: subgrid orography"
+            _sso_py=${FUNCTION_PATH}/make_sso_oifs.py
+            [ -f "${_sso_py}" ] || _orog_fail "${_sso_py} not found"
+            [ -f "${ISM_SSO_FINE_OROGRAPHY}" ] \
+                || _orog_fail "ism_sso_fine_orography >>${ISM_SSO_FINE_OROGRAPHY}<< not found; set general.ism_sso_fine_orography to ETOPO1_Ice_c_gmt4.grd, or general.ism_sso_coupled: false"
+            if [[ -n "${ISM_SSO_OCP_TOOL_DIR}" ]]; then
+                [ -f "${ISM_SSO_OCP_TOOL_DIR}/ocp_tool/subgrid_oro_lott_miller.py" ] \
+                    || _orog_fail "ism_sso_ocp_tool_dir >>${ISM_SSO_OCP_TOOL_DIR}<< has no ocp_tool/subgrid_oro_lott_miller.py"
+            else
+                "${ISM_OROG_PY:-python3}" -s -c "import ocp_tool.subgrid_oro_lott_miller" 2>/dev/null \
+                    || _orog_fail "${ISM_OROG_PY:-python3} cannot import ocp_tool; install ocp-tool into it (pip install --no-deps git+https://github.com/JanStreffing/ocp-tool.git@<sha>), set general.ism_sso_ocp_tool_dir to a checkout, or general.ism_sso_coupled: false"
+            fi
+            "${ISM_OROG_PY:-python3}" "${_sso_py}" \
+                "${_geom_out}" "${_icmgg}" "${_orog_out}" \
+                "${ISM_SSO_FINE_OROGRAPHY}" "${ISM_SSO_OCP_TOOL_DIR}" \
+                || _orog_fail "make_sso_oifs"
+            unset _sso_py
+        fi
         unset _usurf_py _icmgg _exp_dir _d
     fi
 
@@ -188,6 +212,12 @@ pism2esm() {
     # concurrent coupling: tagged ex-file for the AWI chain + the cycle marker
     if [ "${COUPLING_MODE:-serial}" = "concurrent" ]; then
         _ok=1
+        # The discharge of every output record of the chunk, for the icebergs'
+        # release season (latest_ex_file_pism.nc is its time mean). Written
+        # before the tagged ex-file, which is what the AWI chain waits for.
+        cdo -s -selname,tendency_of_ice_amount_due_to_discharge \
+            "${OUTPUT_DIR_pism}/latest_ex_file_pism.CHUNK.nc" \
+            "${OUTPUT_DIR_pism}/latest_discharge_pism.chunk_${CHUNK_NUMBER}.nc" || _ok=0
         cp "${OUTPUT_DIR_pism}/latest_ex_file_pism.nc" \
            "${OUTPUT_DIR_pism}/latest_ex_file_pism.chunk_${CHUNK_NUMBER}.nc" || _ok=0
         [ -e "${_geom_out}" ] || { echo " *** missing ${_geom_out} ***"; _ok=0; }

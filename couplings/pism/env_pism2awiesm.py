@@ -23,8 +23,28 @@ def _ice_dirs(config):
     return own, couple
 
 
+# The 1 arc-minute DEM under which the subgrid orography is computed, by
+# machine. It lives with the awiesm3 input (general.pool_dir of that setup),
+# which the PISM chain does not see.
+ISM_SSO_FINE_OROGRAPHY = {
+    "levante": "/work/ab0246/a270092/input/oifs-48r1/etopo1/ETOPO1_Ice_c_gmt4.grd",
+    "albedo": "/albedo/pool/oifs-48r1/etopo1/ETOPO1_Ice_c_gmt4.grd",
+}
+
+
 def prepare_environment(config):
     default_input_grid = config["general"]["experiment_couple_dir"] +"/ice.griddes"
+    # A setting in this ice sheet's own section wins over the driver's general
+    # one, which is meant for the first ice sheet: a second one (pism_nh) has
+    # its own {prefix}_pism2ece.nc only once it is wired.
+    own_section = config[config["general"]["setup_name"]]
+    ism_orog_coupled = bool(own_section.get(
+        "ism_orog_coupled",
+        config["general"].get(
+            "ism_orog_coupled",
+            "awiesm3" in config["general"].get("model_named_queue", []),
+        ),
+    ))
     concurrent = config["general"].get("coupling_mode", "serial") == "concurrent"
     environment_dict = {
             "COUPLING_MODE": config["general"].get("coupling_mode", "serial"),
@@ -51,16 +71,7 @@ def prepare_environment(config):
             # that already carries usurf_oifs (suorog ABOR1s on a missing varid).
             # The awiesm3 side takes the same default from its setup, which this
             # chain does not see; general.ism_orog_coupled overrides both.
-            # A setting in this ice sheet's own section wins over the driver's
-            # general one, which is meant for the first ice sheet: a second one
-            # (pism_nh) has its own {prefix}_pism2ece.nc only once it is wired.
-            "ISM_OROG_COUPLED": int(bool(config[config["general"]["setup_name"]].get(
-                "ism_orog_coupled",
-                config["general"].get(
-                    "ism_orog_coupled",
-                    "awiesm3" in config["general"].get("model_named_queue", []),
-                ),
-            ))),
+            "ISM_OROG_COUPLED": int(ism_orog_coupled),
             # The writer needs numpy, netCDF4, pyproj and eccodes. The PISM
             # couple_out environment has no bare `python` at all, and unlike the
             # fesom side it never sees OCP_WEIGHTGEN_DRIVER_PY, so the
@@ -82,7 +93,25 @@ def prepare_environment(config):
                 "couple_in_prebuild_in_pism",
                 config["general"].get("couple_in_prebuild_in_pism", False)))),
             "COUPLE_IN_PREBUILD_TIMEOUT": config["general"].get("couple_in_prebuild_timeout", 2700),
-            "DOWNSCALE_TEMP": 1, 
+            # Subgrid orography from PISM's surface. With it on, pism2esm also
+            # writes sdor/isor/anor/slor_oifs into {prefix}_pism2ece.nc
+            # (make_sso_oifs.py) and OpenIFS applies them inside the footprint
+            # at the next leg's init. An OpenIFS without that reader ignores
+            # them. On whenever the orography is coupled. It needs a 1' DEM
+            # (ETOPO1 Ice, ism_sso_fine_orography, defaulted by machine above)
+            # and ocp-tool, which ism_orog_python imports unless
+            # ism_sso_ocp_tool_dir names a checkout; that python also needs
+            # scipy. ~45 s, 2 GB per leg.
+            # Per ice sheet as the orography: this sheet's own section, then
+            # general, on by default. Greenland (pism_nh) gets it the same way.
+            "ISM_SSO_COUPLED": int(ism_orog_coupled and bool(own_section.get(
+                "ism_sso_coupled", config["general"].get("ism_sso_coupled", True)))),
+            "ISM_SSO_FINE_OROGRAPHY": own_section.get("ism_sso_fine_orography",
+                config["general"].get("ism_sso_fine_orography",
+                    ISM_SSO_FINE_OROGRAPHY.get(config["computer"].get("name", ""), ""))),
+            "ISM_SSO_OCP_TOOL_DIR": own_section.get("ism_sso_ocp_tool_dir",
+                config["general"].get("ism_sso_ocp_tool_dir", "")),
+            "DOWNSCALE_TEMP": 1,
             "DOWNSCALING_LAPSE_RATE": config[config["general"]["setup_name"]].get("lapse_rate", -0.005),
             "DOWNSCALE_PRECIP": config[config["general"]["setup_name"]].get("downscale_precip", 1),
             "VERSION_pism": config[config["general"]["setup_name"]]["version"].replace("github", "").replace("index", "").replace("snowflake", "")[:3],

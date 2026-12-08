@@ -1,0 +1,128 @@
+# AWI-ESM3 v3.5.2 cc-LR CMIP7 piControl (concentration-driven) on Levante, 2850-3249, branched
+# from the CD spinup at the end of 2849; OpenIFS cold start. Layout Fxd: 33 nodes, about 52 SYPD.
+general:
+    user: !ENV ${USER}
+    install_esm_tools_branch: 'feat/awiesm3-v3.4-co2'
+    setup_name: "awiesm3"
+    version: "v3.5.2-cc"
+    cmip_experiment: piControl
+    # account, base_dir and model_dir: to be set for the user running it
+    account: "bb1469"
+    compute_time: "08:00:00"
+    initial_date: "2850-01-01"
+    final_date: "3250-01-01"
+    base_dir: "/work/bb1469/${user}/runtime/${general.setup_name}-${general.version}/"
+    nday: 0
+    nmonth: 0
+    nyear: 5
+    clean_old_rundirs_except: 10
+    clean_old_rundirs_keep_every: 10
+    use_venv: true
+    pool: "/work/ab0246/a270092/input"
+
+computer:
+    taskset: true
+    additional_flags: ["--mem=0"]
+    mail_type: "END,FAIL"
+
+awiesm3:
+    postprocessing: false
+    model_dir: "/work/ab0246/${user}/model_codes/${general.setup_name}-${general.version}/"
+
+fesom:
+    resolution: "CORE3"
+    nproc: 2688
+    omp_num_threads: 1
+    with_cavity: true
+    time_step: 1800
+    cmip7_cmor_output: true
+    recom_xios_output: true
+    cmip7_3h_output: true
+    cmip7_daily_3d_output: true
+    recom_cmip7_diags: true
+    restart_rate: ${general.nyear}
+    restart_unit: 'y'
+    restart_first: ${general.nyear}
+    lresume: true
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-Spinup_v352_from2690"
+    ini_parent_date: "2849-12-31"
+    # CD spinup end-2849 state, with zero CFC-12 and SF6 fields added
+    ini_restart_dir: "${general.pool}/fesom2/restart/core3_cmip7_cdspin_2850/"
+    recom_cold_start: false
+    icb_init_rate_file: "${ini_restart_dir}/iceberg_rate_init.json"
+    choose_general.run_number:
+        1:
+            icb_restart_ism: "${ini_restart_dir}/iceberg.restart.ISM_28450101-28491231"
+            add_restart_in_sources:
+                par_oce_restart: "${ini_restart_dir}/fesom.2850-01-01.oce.restart/*.nc"
+                par_ice_restart: "${ini_restart_dir}/fesom.2850-01-01.ice.restart/*.nc"
+                par_bio_restart: "${ini_restart_dir}/fesom.2850-01-01.bio.restart/*.nc"
+                icb_restart: "${ini_restart_dir}/iceberg.restart_28450101-28491231"
+                icb_restart_ISM: "${ini_restart_dir}/iceberg.restart.ISM_28450101-28491231"
+    add_namelist_changes:
+        namelist.recom:
+            pavariables:
+                restore_alkalinity: false
+        namelist.config:
+            icebergs:
+                l_allowgrounding: 1
+                l_cap_ibhf_n: true
+
+lpj_guess:
+    resolution: "TCO95"
+    mip: cmip7
+    ch4_to_coupled_co2: true
+    daily_output: true
+    monthly_output: true
+    yearly_output: true
+    nproc: 64
+    omp_num_threads: 2
+    lresume: true
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-Spinup_v352_from2690"
+    ini_parent_date: "2849-12-31"
+    ini_restart_dir: "${general.pool}/lpj-guess/restart/TCO95-CORE3/cdspin_2850/"
+    choose_general.run_number:
+        1:
+            restart_in_sources:
+                state: "${ini_restart_dir}/lpjg_state_2850/*"
+            restart_in_in_work:
+                state: lpjg_state_${initial_date!syear}/*
+            add_input_sources:
+                vegin: "${oasis3mct.ini_restart_dir}/vegin.nc"
+                "VegInit_[[proc_list-->PROC_NUM]]": "${oasis3mct.ini_restart_dir}/vegin.nc"
+                rst_co2_av: "${oasis3mct.ini_restart_dir}/rst_co2_av.nc"
+                "rst_co2_avInit_[[proc_list-->PROC_NUM]]": "${oasis3mct.ini_restart_dir}/rst_co2_av.nc"
+            add_input_in_work:
+                rst_co2_av: rst_co2_av.nc
+                "rst_co2_avInit_[[proc_list-->PROC_NUM]]": runPROC_NUM/rst_co2_av.nc
+
+oifs:
+    resolution: "TCO95"
+    levels: "L91"
+    prepifs_expid: ab45
+    input_expid: awi3
+    wam: true
+    mip: cmip7
+    cmip7_cmor_output: true
+    time_step: 3600
+    nproc: 192
+    omp_num_threads: 4
+    # cold start, CO2 tracer from co2_init_mmr; later legs resume
+    lresume: false
+
+oasis3mct:
+    use_lucia: false
+    lresume: true
+    time_step: 3600
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-Spinup_v352_from2690"
+    ini_parent_date: "2849-12-31"
+    ini_restart_dir: "${general.pool}/oasis/cy48r1/TCO95-CORE3/cc_cdspin2850/dist2688/"
+
+xios:
+    nproc: 16
+    omp_num_threads: 4
+    ranks_per_node: 4
+
+rnfmap:
+    omp_num_threads: 4
+    interleave_into: [oifs]

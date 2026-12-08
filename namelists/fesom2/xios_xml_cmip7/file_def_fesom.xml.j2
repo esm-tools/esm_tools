@@ -29,6 +29,9 @@
     <file id="f_m_snow" name="m_snow.fesom.%start_date%"><field field_ref="m_snow"   freq_op="1d"/></file>
     <file id="f_ist"    name="ist.fesom.%start_date%" ><field field_ref="ist"      freq_op="1d"/></file>
     <file id="f_MLD3"   name="MLD3.fesom.%start_date%" ><field field_ref="MLD3"     freq_op="1d"/></file>
+    {% if fesom.cmip7_seaice_budget %}
+    <file id="f_MLD4"             name="MLD4.fesom.%start_date%" ><field field_ref="MLD4"            freq_op="1d"/></file>
+    {% endif %}
     <file id="f_h_ice"  name="h_ice.fesom.%start_date%" ><field field_ref="h_ice"    freq_op="1d"/></file>
     <file id="f_h_snow" name="h_snow.fesom.%start_date%"><field field_ref="h_snow"   freq_op="1d"/></file>
     <file id="f_unod_sfc" name="unod_sfc.fesom.%start_date%"><field field_ref="unod_sfc" freq_op="1d"/></file>
@@ -43,6 +46,12 @@
          Separate file id and name so the monthly m_ice stream, which several
          monthly rules read, is untouched. -->
     <file id="f_m_ice_day" name="m_ice_day.fesom.%start_date%"><field field_ref="m_ice" freq_op="1d"/></file>
+{%- if fesom.op20bar_levels | default('') %}
+
+    <!-- Daily temp on the two layers around 200 dbar (thetao op20bar day). temp is then sent
+         daily, so f_temp and f_temp_reg average daily sends. -->
+    <file id="f_temp_200" name="temp_200.fesom.%start_date%"><field field_ref="temp" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+{%- endif %}
 
     {% if fesom.cmip7_daily_3d_output %}
     <!-- Daily 3D fields (about 15 GB per field and simulated year raw on CORE3):
@@ -98,6 +107,27 @@
     <file id="f_thdgrice"        name="thdgrice.fesom.%start_date%" ><field field_ref="thdgrice"        freq_op="1mo"/></file>
     <file id="f_dyngrice"        name="dyngrice.fesom.%start_date%" ><field field_ref="dyngrice"        freq_op="1mo"/></file>
     <file id="f_thdgrsnw"        name="thdgrsnw.fesom.%start_date%" ><field field_ref="thdgrsnw"        freq_op="1mo"/></file>
+    {% if fesom.cmip7_seaice_budget %}
+    <file id="f_sidm_dyn"         name="sidm_dyn.fesom.%start_date%" ><field field_ref="sidm_dyn"        freq_op="1mo"/></file>
+    <file id="f_sidm_cut"         name="sidm_cut.fesom.%start_date%" ><field field_ref="sidm_cut"        freq_op="1mo"/></file>
+    <file id="f_sidm_gwat"        name="sidm_gwat.fesom.%start_date%" ><field field_ref="sidm_gwat"       freq_op="1mo"/></file>
+    <file id="f_sidm_gbot"        name="sidm_gbot.fesom.%start_date%" ><field field_ref="sidm_gbot"       freq_op="1mo"/></file>
+    <file id="f_sidm_mtop"        name="sidm_mtop.fesom.%start_date%" ><field field_ref="sidm_mtop"       freq_op="1mo"/></file>
+    <file id="f_sidm_mbot"        name="sidm_mbot.fesom.%start_date%" ><field field_ref="sidm_mbot"       freq_op="1mo"/></file>
+    <file id="f_sidm_subl"        name="sidm_subl.fesom.%start_date%" ><field field_ref="sidm_subl"       freq_op="1mo"/></file>
+    <file id="f_sidm_si"          name="sidm_si.fesom.%start_date%" ><field field_ref="sidm_si"         freq_op="1mo"/></file>
+    <file id="f_sidm_th"          name="sidm_th.fesom.%start_date%" ><field field_ref="sidm_th"         freq_op="1mo"/></file>
+    <file id="f_sisn_dyn"         name="sisn_dyn.fesom.%start_date%" ><field field_ref="sisn_dyn"        freq_op="1mo"/></file>
+    <file id="f_sisn_cut"         name="sisn_cut.fesom.%start_date%" ><field field_ref="sisn_cut"        freq_op="1mo"/></file>
+    <file id="f_sisn_snf"         name="sisn_snf.fesom.%start_date%" ><field field_ref="sisn_snf"        freq_op="1mo"/></file>
+    <file id="f_sisn_sbl"         name="sisn_sbl.fesom.%start_date%" ><field field_ref="sisn_sbl"        freq_op="1mo"/></file>
+    <file id="f_sisn_mlt"         name="sisn_mlt.fesom.%start_date%" ><field field_ref="sisn_mlt"        freq_op="1mo"/></file>
+    <file id="f_sisn_si"          name="sisn_si.fesom.%start_date%" ><field field_ref="sisn_si"         freq_op="1mo"/></file>
+    <file id="f_sisn_th"          name="sisn_th.fesom.%start_date%" ><field field_ref="sisn_th"         freq_op="1mo"/></file>
+    <file id="f_sidc_dyn"         name="sidc_dyn.fesom.%start_date%" ><field field_ref="sidc_dyn"        freq_op="1mo"/></file>
+    <file id="f_sidc_cut"         name="sidc_cut.fesom.%start_date%" ><field field_ref="sidc_cut"        freq_op="1mo"/></file>
+    <file id="f_sidc_th"          name="sidc_th.fesom.%start_date%" ><field field_ref="sidc_th"         freq_op="1mo"/></file>
+    {% endif %}
     <file id="f_atmice_x"        name="atmice_x.fesom.%start_date%" ><field field_ref="atmice_x"        freq_op="1mo"/></file>
     <file id="f_atmice_y"        name="atmice_y.fesom.%start_date%" ><field field_ref="atmice_y"        freq_op="1mo"/></file>
     <file id="f_iceoce_x"        name="iceoce_x.fesom.%start_date%" ><field field_ref="iceoce_x"        freq_op="1mo"/></file>
@@ -170,12 +200,17 @@
     <file id="f_sivols"    name="sivols.fesom.%start_date%" ><field field_ref="sivols"    freq_op="1mo"/></file>
 
     <!-- 3D nodes, cell-center -->
-    <file id="f_temp"       name="temp.fesom.%start_date%" ><field field_ref="temp"       freq_op="1mo"/></file>
+    <file id="f_temp"       name="temp.fesom.%start_date%" ><field field_ref="temp"       freq_op="{{ '1d' if fesom.op20bar_levels | default('') else '1mo' }}"/></file>
     <file id="f_salt"       name="salt.fesom.%start_date%" ><field field_ref="salt"       freq_op="{{ '1d' if fesom.cmip7_daily_3d_output else '1mo' }}"/></file>
     <file id="f_unod"       name="unod.fesom.%start_date%" ><field field_ref="unod"       freq_op="1mo"/></file>
     <file id="f_vnod"       name="vnod.fesom.%start_date%" ><field field_ref="vnod"       freq_op="1mo"/></file>
     <file id="f_hnode"      name="hnode.fesom.%start_date%" ><field field_ref="hnode"      freq_op="1mo"/></file>
     <file id="f_rsdoabsorb" name="rsdoabsorb.fesom.%start_date%"><field field_ref="rsdoabsorb"  freq_op="{{ '1d' if fesom.cmip7_daily_3d_output else '1mo' }}"/></file>
+{%- if fesom.with_transit_tracers | default(false) %}
+    <!-- transient tracers CFC-12 and SF6 (fesom.with_transit_tracers) -->
+    <file id="f_cfc12"      name="cfc12.fesom.%start_date%" ><field field_ref="cfc12"      freq_op="1mo"/></file>
+    <file id="f_sf6"        name="sf6.fesom.%start_date%" ><field field_ref="sf6"        freq_op="1mo"/></file>
+{%- endif %}
 
     <!-- 3D nodes, interface levels -->
     <file id="f_w"       name="w.fesom.%start_date%" ><field field_ref="w"        freq_op="{{ '1d' if fesom.cmip7_daily_3d_output else '1mo' }}"/></file>
@@ -234,6 +269,9 @@
     <file id="f_m_snow_reg"   name="m_snow.fesom.gr.%start_date%" ><field field_ref="m_snow"   grid_ref="grid_2d_nod_reg" freq_op="1d"/></file>
     <file id="f_ist_reg"      name="ist.fesom.gr.%start_date%" ><field field_ref="ist"      grid_ref="grid_2d_nod_reg" freq_op="1d"/></file>
     <file id="f_MLD3_reg"     name="MLD3.fesom.gr.%start_date%" ><field field_ref="MLD3"     grid_ref="grid_2d_nod_reg" freq_op="1d"/></file>
+    {% if fesom.cmip7_seaice_budget %}
+    <file id="f_MLD4_reg"             name="MLD4.fesom.gr.%start_date%" ><field field_ref="MLD4"            grid_ref="grid_2d_nod_reg" freq_op="1d"/></file>
+    {% endif %}
     <file id="f_h_ice_reg"    name="h_ice.fesom.gr.%start_date%" ><field field_ref="h_ice"    grid_ref="grid_2d_nod_reg" freq_op="1d"/></file>
     <file id="f_h_snow_reg"   name="h_snow.fesom.gr.%start_date%" ><field field_ref="h_snow"   grid_ref="grid_2d_nod_reg" freq_op="1d"/></file>
     <file id="f_unod_sfc_reg" name="unod_sfc.fesom.gr.%start_date%"><field field_ref="unod_sfc" grid_ref="grid_2d_nod_reg" freq_op="1d"/></file>
@@ -254,6 +292,27 @@
     <file id="f_thdgrice_reg"         name="thdgrice.fesom.gr.%start_date%" ><field field_ref="thdgrice"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
     <file id="f_dyngrice_reg"         name="dyngrice.fesom.gr.%start_date%" ><field field_ref="dyngrice"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
     <file id="f_thdgrsnw_reg"         name="thdgrsnw.fesom.gr.%start_date%" ><field field_ref="thdgrsnw"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    {% if fesom.cmip7_seaice_budget %}
+    <file id="f_sidm_dyn_reg"         name="sidm_dyn.fesom.gr.%start_date%" ><field field_ref="sidm_dyn"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_cut_reg"         name="sidm_cut.fesom.gr.%start_date%" ><field field_ref="sidm_cut"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_gwat_reg"        name="sidm_gwat.fesom.gr.%start_date%" ><field field_ref="sidm_gwat"       grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_gbot_reg"        name="sidm_gbot.fesom.gr.%start_date%" ><field field_ref="sidm_gbot"       grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_mtop_reg"        name="sidm_mtop.fesom.gr.%start_date%" ><field field_ref="sidm_mtop"       grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_mbot_reg"        name="sidm_mbot.fesom.gr.%start_date%" ><field field_ref="sidm_mbot"       grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_subl_reg"        name="sidm_subl.fesom.gr.%start_date%" ><field field_ref="sidm_subl"       grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_si_reg"          name="sidm_si.fesom.gr.%start_date%" ><field field_ref="sidm_si"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidm_th_reg"          name="sidm_th.fesom.gr.%start_date%" ><field field_ref="sidm_th"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sisn_dyn_reg"         name="sisn_dyn.fesom.gr.%start_date%" ><field field_ref="sisn_dyn"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sisn_cut_reg"         name="sisn_cut.fesom.gr.%start_date%" ><field field_ref="sisn_cut"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sisn_snf_reg"         name="sisn_snf.fesom.gr.%start_date%" ><field field_ref="sisn_snf"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sisn_sbl_reg"         name="sisn_sbl.fesom.gr.%start_date%" ><field field_ref="sisn_sbl"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sisn_mlt_reg"         name="sisn_mlt.fesom.gr.%start_date%" ><field field_ref="sisn_mlt"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sisn_si_reg"          name="sisn_si.fesom.gr.%start_date%" ><field field_ref="sisn_si"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sisn_th_reg"          name="sisn_th.fesom.gr.%start_date%" ><field field_ref="sisn_th"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidc_dyn_reg"         name="sidc_dyn.fesom.gr.%start_date%" ><field field_ref="sidc_dyn"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidc_cut_reg"         name="sidc_cut.fesom.gr.%start_date%" ><field field_ref="sidc_cut"        grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    <file id="f_sidc_th_reg"          name="sidc_th.fesom.gr.%start_date%" ><field field_ref="sidc_th"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
+    {% endif %}
     <file id="f_atmice_x_reg"         name="atmice_x.fesom.gr.%start_date%" ><field field_ref="atmice_x"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
     <file id="f_atmice_y_reg"         name="atmice_y.fesom.gr.%start_date%" ><field field_ref="atmice_y"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
     <file id="f_iceoce_x_reg"         name="iceoce_x.fesom.gr.%start_date%" ><field field_ref="iceoce_x"         grid_ref="grid_2d_nod_reg" freq_op="1mo"/></file>
@@ -297,7 +356,7 @@
   <file_group id="fesom_1mo_reg_3d" output_freq="1mo" split_freq="1y" split_freq_format="%y" enabled="true">
 
     <!-- 3D nodes, cell-center -->
-    <file id="f_temp_reg"       name="temp.fesom.gr.%start_date%" ><field field_ref="temp"       grid_ref="grid_3d_nod_reg"     freq_op="1mo"/></file>
+    <file id="f_temp_reg"       name="temp.fesom.gr.%start_date%" ><field field_ref="temp"       grid_ref="grid_3d_nod_reg"     freq_op="{{ '1d' if fesom.op20bar_levels | default('') else '1mo' }}"/></file>
     <file id="f_salt_reg"       name="salt.fesom.gr.%start_date%" ><field field_ref="salt"       grid_ref="grid_3d_nod_reg"     freq_op="{{ '1d' if fesom.cmip7_daily_3d_output else '1mo' }}"/></file>
     <file id="f_unod_reg"       name="unod.fesom.gr.%start_date%" ><field field_ref="unod"       grid_ref="grid_3d_nod_reg"     freq_op="1mo"/></file>
     <file id="f_vnod_reg"       name="vnod.fesom.gr.%start_date%" ><field field_ref="vnod"       grid_ref="grid_3d_nod_reg"     freq_op="1mo"/></file>
@@ -525,6 +584,19 @@
     <file id="f_DiaChl_sfc" name="DiaChl_sfc.fesom.%start_date%"><field field_ref="DiaChl" grid_ref="grid_3d_nod_sfc" freq_op="1d"/></file>
     <file id="f_NPPn_day" name="NPPn_day.fesom.%start_date%"><field field_ref="NPPn" freq_op="1d"/></file>
     <file id="f_NPPd_day" name="NPPd_day.fesom.%start_date%"><field field_ref="NPPd" freq_op="1d"/></file>
+{%- if fesom.op20bar_levels | default('') %}
+    <!-- the two layers around 200 dbar (o2, ph, co3, co3satarag, chl, phyc at op20bar day).
+         These fields are sent daily anyway for the *_sfc files, and their monthly files
+         already average daily sends. -->
+    <file id="f_O2_200" name="O2_200.fesom.%start_date%"><field field_ref="O2" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+    <file id="f_pH_200" name="pH_200.fesom.%start_date%"><field field_ref="pH" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+    <file id="f_CO3_200" name="CO3_200.fesom.%start_date%"><field field_ref="CO3" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+    <file id="f_CO3satA_200" name="CO3satA_200.fesom.%start_date%"><field field_ref="CO3satA" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+    <file id="f_PhyC_200" name="PhyC_200.fesom.%start_date%"><field field_ref="PhyC" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+    <file id="f_DiaC_200" name="DiaC_200.fesom.%start_date%"><field field_ref="DiaC" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+    <file id="f_PhyChl_200" name="PhyChl_200.fesom.%start_date%"><field field_ref="PhyChl" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+    <file id="f_DiaChl_200" name="DiaChl_200.fesom.%start_date%"><field field_ref="DiaChl" grid_ref="grid_3d_nod_200" freq_op="1d"/></file>
+{%- endif %}
     {% if fesom.recom_cmip7_diags %}
     <file id="f_intPOC_day" name="intPOC_day.fesom.%start_date%"><field field_ref="intPOC" freq_op="1d"/></file>
     <file id="f_bflxC_day" name="bflxC_day.fesom.%start_date%"><field field_ref="bflxC" freq_op="1d"/></file>

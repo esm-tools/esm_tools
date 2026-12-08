@@ -76,6 +76,30 @@ emissions_reader:
             "*":
                     scen_sfc: ""
 
+    # ceds, or idealized: co2_surface.nc and co2_aircraft.nc in idealized_dir (reader's tools/make_flat10.py)
+    emission_source: ceds
+    idealized_dir: "${emissions_dir}/flat10/esm-flat10"
+    choose_emission_source:
+            idealized:
+                    add_namelist_changes:
+                            namelist.emissions_reader:
+                                    NAMEMISREADER:
+                                            StreamKind(1): "2d"
+                                            StreamFiles(1,1): "${idealized_dir}/co2_surface.nc"
+                                            StreamFiles(2,1): ""
+                                            StreamFiles(3,1): ""
+                                            StreamFiles(4,1): ""
+                                            StreamFiles(5,1): ""
+                                            StreamFiles(6,1): ""
+                                            StreamFiles(7,1): ""
+                                            StreamFiles(1,2): "${idealized_dir}/co2_aircraft.nc"
+                                            StreamFiles(2,2): ""
+                                            StreamFiles(3,2): ""
+                                            StreamFiles(4,2): ""
+                                            StreamFiles(5,2): ""
+                                            StreamFiles(6,2): ""
+                                            StreamFiles(7,2): ""
+
     namelist_changes:
             namelist.emissions_reader:
                     NAMEMISREADER:

@@ -21,6 +21,12 @@ thisrun_work_dir=$1
 outdata_dir=$2
 run_datestamp=$3
 njobs=$4
+# The OpenIFS environment drops conda lib directories from LD_LIBRARY_PATH, and the python
+# behind lpjg2nc needs its own libstdc++ from there. Appended, so the model libraries stay first.
+if lpjg2nc_bin=$(command -v lpjg2nc); then
+    lpjg_py=$(head -1 "${lpjg2nc_bin}" | sed 's/^#!//; s/ .*//')
+    export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:$(dirname "$(dirname "${lpjg_py}")")/lib"
+fi
 
 # Construct paths
 input_path="${thisrun_work_dir}"

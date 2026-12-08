@@ -49,6 +49,8 @@ xios:
     - 2.5.2
     - 2.5.3
     - 2.5.4
+    - 2.5.5
+    - 2.5.6
     - 3.0_trunk
 
     branch: esm-tools
@@ -345,6 +347,84 @@ xios:
         use_oasis: --use_oasis oasis3_mct
         branch: 2.5.4
         comp_command: 'export XIOS_TOPLEVEL=${model_dir}; ./make_xios --arch ${archfile} --netcdf_lib netcdf4_par ${use_oasis} --job 24 --prod; cp bin/xios_server.exe bin/xios.x; if [ -n "$HDF5_ROOT" ] && [ -n "$C_BLOSC_ROOT" ] && [ ! -f hdf5-blosc/plugin/libh5blosc.so ]; then mkdir -p hdf5-blosc && cd hdf5-blosc && ([ -d src ] || git clone https://github.com/Blosc/hdf5-blosc.git src) && mkdir -p plugin && $CC -O2 -fPIC -shared -I$HDF5_ROOT/include -I$C_BLOSC_ROOT/include src/src/blosc_filter.c src/src/blosc_plugin.c -Wl,-rpath,$HDF5_ROOT/lib -Wl,-rpath,$C_BLOSC_ROOT/lib64 -L$HDF5_ROOT/lib -lhdf5 -L$C_BLOSC_ROOT/lib64 -lblosc -o plugin/libh5blosc.so; fi'
+      # Release tag (main at 61b7c1d): 2.5.4 plus -fopenmp in the gcc link.
+      2.5.5:
+        git-repository: https://gitlab.dkrz.de/ec-earth/xios-2.5-ece.git
+        choose_computer.useMPI: # JS: This entire block is a missnomer. It's not the MPI thats imporant but the compiler cray ftn vs intel.
+          cray_mpich:
+            archfile: ESMTOOLS_generic_oasis_cray
+          intelmpi:
+            archfile: ESMTOOLS_generic_oasis_intel
+          parastationmpi:
+            archfile: ESMTOOLS_generic_oasis_intel
+          "*":
+            foo: bar
+        choose_computer.compiler_suite:
+            gcc:
+                archfile: ESMTOOLS_generic_oasis_gcc
+            intel-oneapi:
+                archfile: ESMTOOLS_levante_oasis_intel
+            "*":
+                foo: bar
+        choose_computer.name:
+            levante:
+                choose_computer.compiler_mpi:
+                    gnu11_ompi4:
+                        archfile: ESMTOOLS_generic_oasis_gcc
+                    "*":
+                        archfile: ESMTOOLS_levante_oasis_intel
+            juwels:
+                choose_computer.compiler_mpi:
+                    gnu2023_ompi2023:
+                        archfile: ESMTOOLS_generic_oasis_gcc
+                    gnu2024_ompi2024:
+                        archfile: ESMTOOLS_generic_oasis_gcc
+                    "*":
+                        foo: bar
+            blogin:
+                archfile: ESMTOOLS_generic_oasis_intel
+        use_oasis: --use_oasis oasis3_mct
+        branch: 2.5.5
+        comp_command: 'export XIOS_TOPLEVEL=${model_dir}; ./make_xios --arch ${archfile} --netcdf_lib netcdf4_par ${use_oasis} --job 24 --prod; cp bin/xios_server.exe bin/xios.x; if [ -n "$HDF5_ROOT" ] && [ -n "$C_BLOSC_ROOT" ] && [ ! -f hdf5-blosc/plugin/libh5blosc.so ]; then mkdir -p hdf5-blosc && cd hdf5-blosc && ([ -d src ] || git clone https://github.com/Blosc/hdf5-blosc.git src) && mkdir -p plugin && $CC -O2 -fPIC -shared -I$HDF5_ROOT/include -I$C_BLOSC_ROOT/include src/src/blosc_filter.c src/src/blosc_plugin.c -Wl,-rpath,$HDF5_ROOT/lib -Wl,-rpath,$C_BLOSC_ROOT/lib64 -L$HDF5_ROOT/lib -lhdf5 -L$C_BLOSC_ROOT/lib64 -lblosc -o plugin/libh5blosc.so; fi'
+      # Release tag (main at 1c2afe3), used by awiesm3 v3.5.2: 2.5.5 plus the flat global-to-local index map on the servers.
+      2.5.6:
+        git-repository: https://gitlab.dkrz.de/ec-earth/xios-2.5-ece.git
+        choose_computer.useMPI: # JS: This entire block is a missnomer. It's not the MPI thats imporant but the compiler cray ftn vs intel.
+          cray_mpich:
+            archfile: ESMTOOLS_generic_oasis_cray
+          intelmpi:
+            archfile: ESMTOOLS_generic_oasis_intel
+          parastationmpi:
+            archfile: ESMTOOLS_generic_oasis_intel
+          "*":
+            foo: bar
+        choose_computer.compiler_suite:
+            gcc:
+                archfile: ESMTOOLS_generic_oasis_gcc
+            intel-oneapi:
+                archfile: ESMTOOLS_levante_oasis_intel
+            "*":
+                foo: bar
+        choose_computer.name:
+            levante:
+                choose_computer.compiler_mpi:
+                    gnu11_ompi4:
+                        archfile: ESMTOOLS_generic_oasis_gcc
+                    "*":
+                        archfile: ESMTOOLS_levante_oasis_intel
+            juwels:
+                choose_computer.compiler_mpi:
+                    gnu2023_ompi2023:
+                        archfile: ESMTOOLS_generic_oasis_gcc
+                    gnu2024_ompi2024:
+                        archfile: ESMTOOLS_generic_oasis_gcc
+                    "*":
+                        foo: bar
+            blogin:
+                archfile: ESMTOOLS_generic_oasis_intel
+        use_oasis: --use_oasis oasis3_mct
+        branch: 2.5.6
+        comp_command: 'export XIOS_TOPLEVEL=${model_dir}; ./make_xios --arch ${archfile} --netcdf_lib netcdf4_par ${use_oasis} --job 24 --prod; cp bin/xios_server.exe bin/xios.x; if [ -n "$HDF5_ROOT" ] && [ -n "$C_BLOSC_ROOT" ] && [ ! -f hdf5-blosc/plugin/libh5blosc.so ]; then mkdir -p hdf5-blosc && cd hdf5-blosc && ([ -d src ] || git clone https://github.com/Blosc/hdf5-blosc.git src) && mkdir -p plugin && $CC -O2 -fPIC -shared -I$HDF5_ROOT/include -I$C_BLOSC_ROOT/include src/src/blosc_filter.c src/src/blosc_plugin.c -Wl,-rpath,$HDF5_ROOT/lib -Wl,-rpath,$C_BLOSC_ROOT/lib64 -L$HDF5_ROOT/lib -lhdf5 -L$C_BLOSC_ROOT/lib64 -lblosc -o plugin/libh5blosc.so; fi'
       # XIOS with oasis dependencies and oasis support
       "2.5-yac":
         git-repository: https://gitlab.dkrz.de/ec-earth/xios-2.5.git
@@ -591,6 +671,27 @@ xios:
                             axis_def: axis_def
                             grid_def: grid_def
 
+    # WAM output through XIOS (oifs.wam_xios). The "wam" context is only listed
+    # in the merged iodef that comes with fesom.with_xios (iodef.xml.j2), so
+    # that is required. OpenIFS sets the WAM namelist side in oifs.yaml.
+    oifs_in_setup: "$(( 'oifs' in config ))"
+    choose_oifs_in_setup:
+        true:
+            choose_oifs.wam_xios:
+                true:
+                    add_config_files:
+                        context_wam:   context_wam
+                        field_def_wam: field_def_wam
+                        file_def_wam:  file_def_wam
+                    add_config_sources:
+                        context_wam:   ${general.esm_namelist_dir}/oifs/${oifs.version}/xios/context_wam.xml
+                        field_def_wam: ${general.esm_namelist_dir}/oifs/${oifs.version}/xios/field_def_wam.xml
+                        file_def_wam:  ${oifs.wam_xios_file_def}
+                    add_config_in_work:
+                        context_wam:   context_wam.xml
+                        field_def_wam: field_def_wam.xml
+                        file_def_wam:  file_def_wam.xml
+
 
     # Auto-add FESOM XIOS XML files when FESOM is compiled/run with XIOS.
     # Mirrors the choose_general.setup_name: oifs pattern above.
@@ -625,9 +726,9 @@ xios:
                         field_def_fesom:  field_def_fesom
                         file_def_fesom:   file_def_fesom
                     add_config_sources:
-                        io_def:           ${fesom_xios_xml_dir}/iodef.xml
+                        io_def:           ${fesom_xios_xml_dir}/iodef.xml.j2
                         context_fesom:    ${fesom_xios_xml_dir}/context_fesom.xml
-                        axis_def_fesom:   ${fesom_xios_xml_dir}/axis_def_fesom.xml
+                        axis_def_fesom:   ${fesom_xios_xml_dir}/axis_def_fesom.xml.j2
                         domain_def_fesom: ${fesom_xios_xml_dir}/domain_def_fesom.xml.j2
                         grid_def_fesom:   ${fesom_xios_xml_dir}/grid_def_fesom.xml
                         field_def_fesom:  ${fesom_xios_xml_dir}/field_def_fesom.xml

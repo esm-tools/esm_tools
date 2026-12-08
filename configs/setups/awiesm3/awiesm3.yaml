@@ -49,7 +49,7 @@ general:
     # REcoM uses for the air-sea gas exchange instead of a constant atmosphere.
     # Needs with_co2_oce_coupling, an OpenIFS that declares A_MSLP for FESOM, a
     # FESOM with use_atm_mslp, and A_MSLP in the coupler restart rst_co2_ao.nc.
-    # On for every carbon-cycle version (develop-cc, v3.5-cc, v3.5.0-cc, v3.5.1-cc); the
+    # On for every carbon-cycle version (develop-cc, v3.5-cc, v3.5.0-cc, v3.5.1-cc, v3.5.2-cc); the
     # field exists from OpenIFS 48r1v6 and FESOM 2.8.2.
     with_mslp_oce_coupling: false
 
@@ -128,13 +128,23 @@ general:
     # true in the ice-sheet variants (choose_version below).
     with_pism: false
 
-    # The iceberg module. On by default in v3.5.0(-cc) and v3.5.1(-cc): choose_version
+    # The iceberg module. On by default in develop(-cc), v3.5(-cc), v3.5.0(-cc), v3.5.1(-cc)
+    # and v3.5.2(-cc): choose_version
     # below sets with_icb_default, not with_icb itself, because a value set in a
     # choose_ block cannot be overridden from the runscript. So with_icb: false in
-    # a runscript switches the icebergs off (needed for legs shorter than a year).
-    # The ice-sheet runscripts set with_icb themselves.
+    # a runscript switches the icebergs off. The ice-sheet runscripts set with_icb
+    # themselves.
+    # Legs shorter than a year, such as 1-day tests, run without icebergs: the seeding
+    # spreads an annual rate over the leg and the budget reads monthly output of whole
+    # years (couplings/fesom/iceberg_budget.py). The leg length comes from the
+    # runscript; all four zero is esm_runscripts' default leg of one year.
+    nyear: 0
+    nmonth: 0
+    nday: 0
+    nhour: 0
+    icb_leg_long_enough: "$(( ${general.nyear} >= 1 or ${general.nmonth} >= 12 or ${general.nday} >= 360 or ${general.nyear} + ${general.nmonth} + ${general.nday} + ${general.nhour} == 0 ))"
     with_icb_default: false
-    with_icb: "$(( ${general.with_icb_default} ))"
+    with_icb: "$(( ${general.with_icb_default} and ${general.icb_leg_long_enough} ))"
 
     # Wetland CH4-C into the coupled CO2 flux (ifch4tocpl) closes the carbon cycle.
     # On with LPJ-GUESS CO2 coupling and the CO2 tracer, except in v3.5.0-cc
@@ -153,9 +163,19 @@ general:
             add_include_models:
                 - ismm
 
+    # piControl, esm-piControl, esm-hist, esm-flat10, esm-flat10-zec, esm-flat10-cdr: forcing of
+    # all components
+    cmip_experiment: ""
+    choose_general.cmip_experiment:
+        piControl:
+            with_co2_concdriven: true
+
     # CMIP7 CO2 emissions into the OpenIFS tracer via the emissions reader (-cc only).
     # Set in the runscript: it adds a model to the launch.
     with_co2_emissions: false
+
+    # CO2 tracer to oifs.co2_init_mmr on the first leg, e.g. emission-driven after concentration-driven
+    co2_tracer_reset: false
     choose_general.with_co2_emissions:
         true:
             add_include_models:
@@ -206,6 +226,9 @@ general:
         - 'v3.5.1'
         - 'v3.5.1-cc'
         - 'v3.5.1-is'
+        - 'v3.5.2'
+        - 'v3.5.2-cc'
+        - 'v3.5.2-is'
         - 'develop'
         - 'develop-cc'
         - 'develop-is'
@@ -251,8 +274,8 @@ general:
             with_co2_oce_coupling: false
             with_co2_veg_coupling: false
         # v3.4.2 as the CMIP7 production runs use it, plus technical fixes:
-        # LPJ-GUESS 4.1.12.1 (lpj_guess_awiesm3_cmip7 at d670d66, what production
-        # was rebuilt with on 2026-09-28) and OpenIFS 48r1v4.1 (48r1v4 plus the
+        # LPJ-GUESS 4.1.18 (lpj_guess_awiesm3_cmip7 at d670d66, what production
+        # was rebuilt with on 2026-09-28, plus the cold-start and land-use crash fixes) and OpenIFS 48r1v4.1 (48r1v4 plus the
         # source fixes for the Intel LLVM compilers of 2025, no change in results
         # intended). First version that builds and runs on blogin.
         v3.4.3:
@@ -270,6 +293,7 @@ general:
             with_co2_veg_coupling: false
         develop:
             major_version: v3.5
+            with_icb_default: true
             couplings:
                 - awiesm3_develop
             add_include_models:
@@ -282,6 +306,7 @@ general:
             
         develop-cc:
             major_version: v3.5
+            with_icb_default: true
             couplings:
                 - awiesm3_develop
             add_include_models:
@@ -342,6 +367,7 @@ general:
         # ------------------------------------------------------------------
         v3.5:
             major_version: v3.5
+            with_icb_default: true
             couplings:
                 - awiesm3_develop
             add_include_models:
@@ -360,6 +386,7 @@ general:
         # and 2.8.0 carries the coupling.
         v3.5-cc:
             major_version: v3.5
+            with_icb_default: true
             couplings:
                 - awiesm3_develop
             add_include_models:
@@ -489,6 +516,57 @@ general:
             with_co2_veg_coupling: false
             honor_final_date: true
 
+        # ------------------------------------------------------------------
+        # v3.5.2: v3.5.1 on new tags (FESOM 2.8.4_seaicebudget, OpenIFS 48r1v9, LPJ-GUESS
+        # 4.1.19, XIOS 2.5.6, runoff mapper 1.5; the ice-sheet variant adds dEBM2 1.0 and ismm
+        # 4.1.8-awi.2). FESOM is single precision in all three variants, -cc included (#1242),
+        # and WAM writes through XIOS with the CMIP7 output (oifs section).
+        # Frozen: a later fix is v3.5.3, made from develop again. The one exception is
+        # 2.8.4_seaicebudget, which is 2.8.4 plus output only.
+        # ------------------------------------------------------------------
+        v3.5.2:
+            major_version: v3.5
+            with_icb_default: true
+            couplings:
+                - awiesm3_v3.5.2
+            add_include_models:
+                - xios
+            oasis_with_yac: false
+            xios_interp_order: 1
+            with_co2_tracer: false
+            with_co2_oce_coupling: false
+            with_co2_veg_coupling: false
+        v3.5.2-cc:
+            major_version: v3.5
+            with_icb_default: true
+            couplings:
+                - awiesm3_v3.5.2
+            add_include_models:
+                - xios
+            oasis_with_yac: false
+            xios_interp_order: 1
+            with_co2_tracer: true
+            with_co2_oce_coupling: true
+            with_mslp_oce_coupling: true
+            with_co2_veg_coupling: true
+        v3.5.2-is:
+            major_version: v3.5
+            with_pism: true
+            couplings:
+                - awiesm3_v3.5.2-is
+            ism_orog_coupled: true
+            add_include_models:
+                - xios
+            add_other_components:
+                - debm
+                - debm2
+            oasis_with_yac: false
+            xios_interp_order: 1
+            with_co2_tracer: false
+            with_co2_oce_coupling: false
+            with_co2_veg_coupling: false
+            honor_final_date: true
+
     version: "v3.4"
     resolution: ${oifs.resolution}_${fesom.resolution}
     postprocessing: false
@@ -540,17 +618,9 @@ general:
 oifs:
     version: "48r1"
 
-    # oasis_rmp_rst_to_input copies a run's freshly generated OASIS rmp/rst
-    # weights back into the shared canonical pool (${pool}/<nproc>/). That is
-    # fine for a fixed-mesh run, but a moving-cavity run (with_cavity: true)
-    # regenerates mesh-specific weights every leg (feom node count changes with
-    # the coastline) and keeps them in its own couple/ + restart dirs. Writing
-    # those back would overwrite the canonical fixed-mesh pool and break other
-    # runs that read it. So only enable the pool write-back for non-cavity runs.
-    choose_fesom.with_cavity:
-        false:
-            add_prepcompute_recipe: ["oasis_rmp_rst_to_input"]
-        true: {}
+    # oasis_rmp_rst_to_input copies new OASIS rmp/rst files into the pool (${pool}/<nproc>/).
+    # Not with general.interactive_mesh: its weights change with the coastline every leg
+    # (choose_general.interactive_mesh below).
 
     pool_dir: ${general.pool_dir}
     model_dir: ${general.model_dir}/oifs-${oifs.version}
@@ -573,7 +643,7 @@ oifs:
         "v3.4":
             with_xios: true
             build_type: 'release'
-            comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
+            comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
                 --openifs-only --without-double-precision --with-cplng2 --with-oifs-xios
                 --build-type=${build_type} --install;
                 git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS;
@@ -594,11 +664,10 @@ oifs:
         "v3.5":
             with_xios: true
             build_type: 'release'
-            comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
+            comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
                 --openifs-only --without-double-precision --with-cplng2 --with-oifs-xios
                 --build-type=${build_type} --install;
-                git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS;
-                nohup chmod -R ${source_code_permissions} . >/dev/null 2>&1 & disown"
+                git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS"
             namelist_dir: ${general.esm_namelist_dir}/oifs/${version}/awicm3/v3.5
             wam: true
             add_add_namelist_changes:
@@ -696,6 +765,14 @@ oifs:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
+            # WAM output through XIOS with the CMIP7 output. Only where OpenIFS has it
+            # (feat/wam-xios, 48r1v8 on): not v3.5.0 or v3.5.1.
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
         develop-cc:
             add_add_namelist_changes:
                 fort.4:
@@ -703,6 +780,12 @@ oifs:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
         develop-is:
             add_add_namelist_changes:
                 fort.4:
@@ -710,6 +793,12 @@ oifs:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
         v3.5:
             add_add_namelist_changes:
                 fort.4:
@@ -717,6 +806,12 @@ oifs:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
         v3.5-cc:
             add_add_namelist_changes:
                 fort.4:
@@ -724,6 +819,12 @@ oifs:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
         v3.5-is:
             add_add_namelist_changes:
                 fort.4:
@@ -731,6 +832,12 @@ oifs:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
         v3.5.0:
             add_add_namelist_changes:
                 fort.4:
@@ -774,6 +881,46 @@ oifs:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
+
+        v3.5.2:
+            add_add_namelist_changes:
+                fort.4:
+                    NAMMCC:
+                        LNEMOLIMTEMP: ".false."
+                        LNEMOLIMTHK: ".true."
+                        LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
+        v3.5.2-cc:
+            add_add_namelist_changes:
+                fort.4:
+                    NAMMCC:
+                        LNEMOLIMTEMP: ".false."
+                        LNEMOLIMTHK: ".true."
+                        LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
+        v3.5.2-is:
+            add_add_namelist_changes:
+                fort.4:
+                    NAMMCC:
+                        LNEMOLIMTEMP: ".false."
+                        LNEMOLIMTHK: ".true."
+                        LNEMOSICOUP: ".false."
+            choose_cmip7_cmor_output:
+                True:
+                    wam_xios: true
+                    wam_xios_level: cmip7
+                monthly:
+                    wam_xios: true
 
     cmip6_data_dir_nml: ${input_dir}/cmip6-data
     cmip5_data_dir_nml: ${input_dir}/cmip5-data
@@ -911,6 +1058,8 @@ oifs:
                         fort.4:
                             NAMECECFG:
                                 "ISMRGNDEBM(1)": ".true."
+        false:
+            add_prepcompute_recipe: ["oasis_rmp_rst_to_input"]
 
             # A second ice sheet (general.greenland_coupled): Greenland, region 2.
             # Its {prefix}_pism2ece.nc carries plit_oifs and usurf_oifs for
@@ -1060,6 +1209,14 @@ oifs:
                     NAMECECFG:
                         ECE_CPL_EMIS_CO2: true
                         ECE_EMIS_CO2_NLEV: 25
+            # parent without emissions (no rst_co2_em.nc): srf restart lacks co2ff/co2air
+            emis_restart_without: "$(( ${lresume} and ${general.run_number} == 1 and not os.path.isfile('${oasis3mct.ini_restart_dir}/rst_co2_em.nc') ))"
+            choose_emis_restart_without:
+                true:
+                    add_add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                        fort.4:
+                            NAMECECFG:
+                                ECE_EMIS_CO2_RESTART_WITHOUT: true
             # ocean, land and emission sectors of the CO2 tracer, then the terminator
             append_to_namelist_method: "
                       ${general.esm_configs_dir}/components/oifs/append_to_namelist.sh
@@ -1082,6 +1239,50 @@ oifs:
                     NAMECECFG:
                         ECE_CPL_MSLP: true
 
+    # radiation sees the CO2 tracer; PI aerosol as esm-piControl
+    choose_general.cmip_experiment:
+        piControl:
+            scenario: piControl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LCMIP_STRATAER_BCKGD: true
+        esm-piControl:
+            scenario: piControl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: true
+        esm-hist:
+            scenario: historical
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: false
+        esm-flat10:
+            scenario: piControl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: true
+        esm-flat10-zec:
+            scenario: piControl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: true
+        esm-flat10-cdr:
+            scenario: piControl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: true
+
     # Concentration-driven CO2 spinup mode. Feeds the ocean BGC the spatially-
     # homogeneous CMIP CO2 (RCARDI from ECE_CMIP_GHG) instead of the prognostic
     # CO2 tracer (ECE_CPL_FESOM_RECOM_CONCDRIVEN), and keeps the tracer out of
@@ -1090,6 +1291,14 @@ oifs:
     co2_massfix_beta: 2
     # tracer at a cold start, kg/kg (284 ppm); branches set the parent's mean
     co2_init_mmr: 4.3144e-4
+    # general.co2_tracer_reset
+    co2_reset_now: "$(( ${general.co2_tracer_reset} and ${lresume} and ${general.run_number} == 1 ))"
+    choose_co2_reset_now:
+        true:
+            add_add_add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAMECECFG:
+                        ECE_CO2_RESET_ON_RESTART: true
     choose_general.with_co2_concdriven:
         true:
             add_add_add_add_add_add_add_namelist_changes:
@@ -1238,7 +1447,7 @@ fesom:
             ini_iceberg_dir: "${general.experiment_couple_dir}"
             icb_default_rate: 1100.0      # Gt/yr, 2475 calving - 1378 basal melt in PICAL 2200-2209
             icb_relax_years: 20.0         # a ledger imbalance is paid back over this time
-            icb_rate_memory_years: 10.0   # memory of the rate, so one short leg does not set it
+            icb_rate_memory_years: 1.0    # each leg seeds the previous leg's budget, not a smoothed rate
             icb_init_rate_file: "${pool_dir}/icebergs_ini/${resolution}/iceberg_rate_init.json"
             icb_leg: "--start ${general.start_date!syear}-${general.start_date!smonth}-${general.start_date!sday} --end ${general.end_date!syear}-${general.end_date!smonth}-${general.end_date!sday}"
             icb_dirs: "--couple-dir ${general.experiment_couple_dir} --mesh-dir ${mesh_dir} --oifs-outdata ${oifs.experiment_outdata_dir} --fesom-outdata ${experiment_outdata_dir}"
@@ -1253,7 +1462,7 @@ fesom:
                 "*":
                     icb_restart_ism: "${experiment_restart_in_dir}/iceberg.restart.ISM"
             add_workflow:
-                add_subjobs:
+                subjobs:
                     icb_seed:
                         batch_or_shell: shell
                         run_before: prepcompute
@@ -1266,6 +1475,27 @@ fesom:
                         nproc: 1
                         script_dir: ${general.esm_couplings_dir}/fesom
                         script: "iceberg_budget.sh budget ${fesom.icb_dirs} ${fesom.icb_leg} --rate-memory-years ${fesom.icb_rate_memory_years}"
+
+    # CFC-12, SF6
+    choose_general.cmip_experiment:
+        piControl:
+            with_transit_tracers: true
+            transit_anthro: false
+        esm-piControl:
+            with_transit_tracers: true
+            transit_anthro: false
+        esm-hist:
+            with_transit_tracers: true
+            transit_anthro: true
+        esm-flat10:
+            with_transit_tracers: true
+            transit_anthro: false
+        esm-flat10-zec:
+            with_transit_tracers: true
+            transit_anthro: false
+        esm-flat10-cdr:
+            with_transit_tracers: true
+            transit_anthro: false
 
     # FESOM receives mean sea-level pressure from OpenIFS into press_air; see
     # general.with_mslp_oce_coupling.
@@ -1362,7 +1592,6 @@ fesom:
                         nm_erosion_data_file: '${recom_input_path}/${resolution}/ErosionInput.nc'
                         nm_co2_data_file: '${recom_input_path}/MonthlyAtmCO2_gcb2023.nc' # not used but searched for by bin. TODO: test removing.
                     pavariables:
-                        REcoMDataPath: '${recom_input_path}/${resolution}' 
                         recom_restart: "${fesom.recom_restart_flag}"
         false:
             recom_comp_flag: ""
@@ -1718,13 +1947,16 @@ fesom:
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
         develop-cc:
-            # Double precision: REcoM hardcodes its own WP = 8
-            # (src/recom/recom_modules.F90), so with FESOM's WP = real32 every
-            # REcoM array handed to a FESOM reader is a type mismatch and
-            # gen_surface_forcing.F90 does not compile.
-            fesom_sp_flag: "-DUSE_SINGLE_PRECISION=OFF" # ON OFF; recom not SP ready
+            # Single precision: REcoM runs in real64 views on single-precision tracers (FESOM #1242).
+            fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
+            # With cmip7_cmor_output the REcoM CMIP7 diagnostics are on (the 200 dbar output
+            # follows from fesom.op20bar_levels of the mesh). with_transit_tracers stays a
+            # runscript choice, it needs zero tracer restarts.
+            choose_cmip7_cmor_output:
+                True:
+                    recom_cmip7_diags: true
         # -is (ice-sheet coupled) variant additionally builds the native FESOM
         # mesh partitioner (fesom_meshpart, via -DBUILD_MESHPARTITIONER=ON) so
         # ice2fesom/build_submesh can partition each per-leg submesh WITHOUT the
@@ -1742,9 +1974,8 @@ fesom:
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
         v3.5-cc:
-            # Double precision, as develop-cc: REcoM hardcodes its own WP = 8 and does
-            # not compile against a single-precision FESOM. Was ON until 2026-10-05.
-            fesom_sp_flag: "-DUSE_SINGLE_PRECISION=OFF"
+            # Single precision: REcoM runs in real64 views on single-precision tracers (FESOM #1242).
+            fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
         v3.5-is:
@@ -1783,10 +2014,48 @@ fesom:
             branch: "2.8.3"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
             meshpart_flag: "-DBUILD_MESHPARTITIONER=ON"
+        # v3.5.2: FESOM 2.8.4_seaicebudget, single precision in all three variants: REcoM
+        # runs in real64 views on single-precision tracers (#1242).
+        v3.5.2:
+            branch: "2.8.4_seaicebudget"
+            fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
+            choose_resolution:
+                DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
+        v3.5.2-cc:
+            branch: "2.8.4_seaicebudget"
+            fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
+            choose_resolution:
+                DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
+            # With cmip7_cmor_output the REcoM CMIP7 diagnostics are on (the 200 dbar output
+            # follows from fesom.op20bar_levels of the mesh). with_transit_tracers stays a
+            # runscript choice, it needs zero tracer restarts.
+            choose_cmip7_cmor_output:
+                True:
+                    recom_cmip7_diags: true
+        v3.5.2-is:
+            branch: "2.8.4_seaicebudget"
+            fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
+            meshpart_flag: "-DBUILD_MESHPARTITIONER=ON"
 
     # PISM<->FESOM dynamic-mesh coupling (general.interactive_mesh). couple_in
     # (ice2fesom) builds the submesh + regenerates OASIS/ICMGG; couple_namcouple
     # retags the feom dim; couple_out (fesom2ice) returns cavity fluxes to PISM.
+    # Icebergs with the ice sheet (general.interactive_mesh) are made in couple_in by
+    # the fesom_icb_pism generator, run under the ocp-tool python (see ice2fesom).
+    # These are plain keys rather than part of the choose_ block below so that a
+    # runscript can override them. Without the ice sheet nothing reads them.
+    # icb_draft deep: an iceberg too deep for the water at its calving site goes to
+    # the nearest element deep enough; a grounded one never leaves and melts in place.
+    icb_draft: deep
+    # icb_calving_season discharge: release days of icebergs below
+    # icb_seasonal_max_area (10 km2) follow the discharge of their basin through the
+    # year, larger ones calve on any day. That needs PISM's extra output monthly
+    # (ex_interval: monthly in the pism runscript); with yearly output the season
+    # is flat. none: every iceberg calves in the first time step of the leg.
+    icb_calving_season: discharge
     choose_general.interactive_mesh:
         true:
             regen_oasis_weights: 1
@@ -1978,7 +2247,7 @@ lpj_guess:
     # never covers on the CORE3 coastline are authorised as natural.
     choose_general.major_version:
         "v3.4":
-            # The LPJ-GUESS tags of v3.4.x (4.1.5, 4.1.6, 4.1.12.1) do not know ltos.
+            # The LPJ-GUESS tags of v3.4.x (4.1.5, 4.1.16, 4.1.18) do not know ltos.
             set_ltos: false
             # v3.4.x input (masks.nc, LPJ-GUESS state) is on the L-grid, and the
             # CMIP7 production runs use it. coupled_land, the default in
@@ -2146,6 +2415,34 @@ lpj_guess:
                 false:
                     fixed_CO2: -1
 
+    # land use and N deposition: 1850 or model year
+    choose_general.cmip_experiment:
+        piControl:
+            scenario: piControl
+            fixed_CO2: 1850
+            fixed_ndep: 1850
+            fixed_LU: 1850
+        esm-piControl:
+            scenario: piControl
+            fixed_ndep: 1850
+            fixed_LU: 1850
+        esm-hist:
+            scenario: historical
+            fixed_ndep: -1
+            fixed_LU: -1
+        esm-flat10:
+            scenario: piControl
+            fixed_ndep: 1850
+            fixed_LU: 1850
+        esm-flat10-zec:
+            scenario: piControl
+            fixed_ndep: 1850
+            fixed_LU: 1850
+        esm-flat10-cdr:
+            scenario: piControl
+            fixed_ndep: 1850
+            fixed_LU: 1850
+
     # See general.ch4_to_coupled_co2_default.
     ch4_to_coupled_co2: "$(( ${general.ch4_to_coupled_co2_default} ))"
 
@@ -2159,6 +2456,20 @@ xios:
     # full 2D+3D set. Override per-experiment if a coarser grid is wanted.
     fesom_regular_res_lon: 720
     fesom_regular_res_lat: 360
+    # LR (CORE3): 1 degree regular output, cell centres on whole degrees (bounds -0.5..359.5,
+    # centres 0..359 and -89.5..89.5), which is the registered grid g150 that WAM is also
+    # delivered on. XIOS would otherwise centre the 1 degree cells on half degrees.
+    choose_fesom.resolution:
+        CORE3:
+            fesom_regular_res_lon: 360
+            fesom_regular_res_lat: 180
+            fesom_regular_bounds_lon_start: -0.5
+            fesom_regular_bounds_lon_end: 359.5
+        CORE3_nocav:
+            fesom_regular_res_lon: 360
+            fesom_regular_res_lat: 180
+            fesom_regular_bounds_lon_start: -0.5
+            fesom_regular_bounds_lon_end: 359.5
     read_weight: false
     truncation: "${oifs.truncation}"
     choose_truncation:
@@ -2214,15 +2525,11 @@ rnfmap:
     runoff_maps_name: _${fesom.resolution}
     version: v1.1
 
-    # The runoff mapper is where the two freshwater returns are reconciled, so
-    # the ice-sheet-aware version comes in with smb_coupled. It behaves exactly
-    # as before while NumCoupledRegions is 0.
-    choose_general.smb_coupled:
-        true:
-            version: v1.4-ismm
-
     # The release builds and runs the tagged ice-sheet-aware mapper in all three
     # variants (one tag set). With NumCoupledRegions 0 it maps as v1.1 / v1.3 do.
+    # Versions without a pinned mapper get the ice-sheet-aware one with
+    # smb_coupled, in the "*" arm: set next to this block it is a "Choose conflict"
+    # for every version listed here.
     choose_general.version:
         v3.5.0:
             version: v1.4
@@ -2236,6 +2543,30 @@ rnfmap:
             version: v1.4
         v3.5.1-is:
             version: v1.4
+        v3.5.2:
+            version: v1.5
+        v3.5.2-cc:
+            version: v1.5
+        v3.5.2-is:
+            version: v1.5
+        # The develop line builds the mapper's development branch, debm2-runoff, from
+        # which the release tags come.
+        develop:
+            version: v1.4-ismm
+        develop-cc:
+            version: v1.4-ismm
+        develop-is:
+            version: v1.4-ismm
+        v3.5:
+            version: v1.4-ismm
+        v3.5-cc:
+            version: v1.4-ismm
+        v3.5-is:
+            version: v1.4-ismm
+        "*":
+            choose_general.smb_coupled:
+                true:
+                    version: v1.4-ismm
 
     # Basin 66 is everything south of 60S in runoff_maps.nc, so dropping its
     # calving takes the atmosphere's snow-cap shedding out of the Southern Ocean
@@ -2608,6 +2939,17 @@ ismm:
 emissions_reader:
     # built with every awiesm3; launched only with general.with_co2_emissions
     nproc: 1
+    # esm-hist: CEDS (default)
+    choose_general.cmip_experiment:
+        esm-flat10:
+            emission_source: idealized
+            idealized_dir: "${emissions_dir}/flat10/esm-flat10"
+        esm-flat10-zec:
+            emission_source: idealized
+            idealized_dir: "${emissions_dir}/flat10/esm-flat10-zec"
+        esm-flat10-cdr:
+            emission_source: idealized
+            idealized_dir: "${emissions_dir}/flat10/esm-flat10-cdr"
 
 oasis3mct:
     model_dir: ${general.model_dir}/oasis
@@ -2978,6 +3320,25 @@ oasis3mct:
                     - 'FCO2AIR.L021:FCO2AIR.L022:FCO2AIR.L023:FCO2AIR.L024:FCO2AIR.L025 <--conserv_dest-- EM_CO2AIR21:EM_CO2AIR22:EM_CO2AIR23:EM_CO2AIR24:EM_CO2AIR25'
             add_process_ordering:
                 - emissions_reader
+            # parent without emissions: atmf grid and rst_co2_em.nc from the pool
+            add_preprocess:
+                add_pool_grids:
+                    method: "python3 ${general.esm_couplings_dir}/oasis3mct/add_pool_grids.py
+                        ${general.thisrun_work_dir} ${input_dir} ${oifs.oasis_grid_name_f}"
+                    type: shell
+            em_restart_from_pool: "$(( ${general.run_number} == 1 and not os.path.isfile('${ini_restart_dir}/rst_co2_em.nc') ))"
+            choose_em_restart_from_pool:
+                true:
+                    add_restart_in_sources:
+                        rst_co2_em.nc: "${input_dir}/rst_co2_em.nc"
+
+    choose_oifs.co2_reset_now:
+        true:
+            add_preprocess:
+                set_coupling_co2:
+                    method: "python3 ${general.esm_couplings_dir}/oasis3mct/set_coupling_co2.py
+                        ${general.thisrun_work_dir} ${oifs.co2_init_mmr}"
+                    type: shell
 
     coupling_methods:
         # The ice sheets' runoff to the runoff mapper on a precomputed land-only

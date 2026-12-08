@@ -31,7 +31,7 @@ fesom:
         restart_first: 3
         restart_unit: 'm'
         with_icb: True
-        use_icesheet_coupling: False
+        icb_reseed_each_leg: False
         ini_iceberg_dir: "/work/ab0246/a270092/input/fesom2/icbtest_core2"
         add_namelist_changes:
             namelist.config:

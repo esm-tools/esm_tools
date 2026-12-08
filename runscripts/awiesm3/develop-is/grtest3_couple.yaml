@@ -1,3 +1,13 @@
+# grtest3 restart (2026-12-08): grtest3 from the beginning on the merged code
+# (esm_tools greenland-pism fe6e474f2d = feat/awiesm3-v3.4-co2 merged in; OIFS
+# local/physics-wip-20261208 8faa400 = awiesm3-develop 720169a merged in, built 2026-12-08):
+#   - subgrid orography (sdor/isor/anor/slor) from PISM for both ice sheets
+#     (ism_sso_coupled in grtest3_pism.yaml and grtest3_pism_nh.yaml)
+#   - icebergs from the fesom_icb_pism generator (e9d17e4, in ocp-tool2) in couple_in,
+#     in the background (icb_prep_background); the PISM chain still prebuilds the
+#     submesh and OASIS set but no longer the icebergs
+#   - OIFS upstream since aa86836 (M7 optics, stratospheric aerosol, O3, CO2 fixes):
+#     results are not comparable bit for bit with dbq6b5 or the first grtest3
 # grtest3 (2026-12-03): grtest2 (launch lost its pism_nh chain to a folder race, now
 # fixed in prepexp.py) with: basin 1 split (Greenland 1, Canadian Arctic 67) and
 # the ice sheets' runoff on the land-only conservative map (ism_runoff_conservative).
@@ -136,8 +146,9 @@ general:
         hold_allocation: true
         hold_max_wait_minutes: 180   # user 2026-12-03: 3 h (was 120)
         hold_poll_seconds: 30
-        # the PISM chain prebuilds the next awiesm3 leg's submesh + OASIS set + icebergs
-        # (esm_tools branch couple-in-prebuild-in-pism; tested in dbq6t, 2026-10-29)
+        # the PISM chain prebuilds the next awiesm3 leg's submesh + OASIS set
+        # (esm_tools branch couple-in-prebuild-in-pism; tested in dbq6t, 2026-10-29);
+        # grtest3 restart: the icebergs are made in the awiesm3 couple_in (fesom_icb_pism)
         couple_in_prebuild_in_pism: true
         add_other_components:            # esm-tools >=6.54: whitelist model1/model2 root sections
                 - model1

@@ -1,3 +1,4 @@
+# grtest3 restart (2026-12-08): merged code, see grtest3_couple.yaml.
 # grtest2 (2026-12-03): identical to grtest_pism.yaml (Antarctica unchanged).
 # grtest (2026-12-02): dbq6b5_pism.yaml (Antarctica) for the stage-1 Greenland test (see grtest_couple.yaml):
 # 3 cycles of 50 yr, jobs in the esm_gris venv. Changes against dbq6b5: "grtest:".
@@ -182,9 +183,14 @@ pism:
         spinup_file: "/work/ab0246/a270234/pism_repro/inv_e10/iter_q6/ic.nc"
         pool_dir: "${general.shared_a270092}/input/pism/"
         ts_interval: "1"
-        ex_interval: "yearly"
+        # grtest3 restart (user 2026-12-08): monthly, so the icebergs follow the discharge
+        # season (fesom icb_calving_season discharge), as a270092's icbplg1
+        ex_interval: "monthly"
         force_bootstrap_first_run: False
         orog_reference_pism: "1"
+        # grtest3 restart: subgrid orography for OIFS from this ice sheet's surface
+        # (make_sso_oifs.py in pism2esm; DEM and ocp-tool from the defaults)
+        ism_sso_coupled: true
 
         # PHYSICS. These are the values the run-7 tillphi was inverted with, and they differ
         # from ism44's. The inversion only means anything if the forward model reproduces it,

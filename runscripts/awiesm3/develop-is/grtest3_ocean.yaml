@@ -1,3 +1,4 @@
+# grtest3 restart (2026-12-08): merged code, see grtest3_couple.yaml.
 # grtest3 (2026-12-03): grtest2_ocean.yaml + ism_runoff_conservative and the split runoff map (bundle).
 # grtest2 (2026-12-03): grtest_ocean.yaml with Greenland coupled (see grtest2_couple.yaml).
 # Changes against grtest: "grtest2:".

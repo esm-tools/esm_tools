@@ -1,3 +1,4 @@
+# grtest3 restart (2026-12-08): merged code, see grtest3_couple.yaml.
 # grtest2 (2026-12-03): grtest_pism_nh.yaml for stage 3 (see grtest2_couple.yaml):
 # Greenland exchanges with AWI-ESM3. Changes against grtest: "grtest2:".
 #   surface  chunk 1 piGrSIA5's fixed forcing (no AWI-ESM3 year exists yet), then
@@ -86,6 +87,9 @@ pism_nh:
         # usurf_oifs for OIFS); ice2fesom restages it in couple/pism_nh.
         ism_orog_coupled: true
         ism_region_prefix: grnl
+        # grtest3 restart: subgrid orography for OIFS from Greenland's surface too,
+        # written into grnl_pism2ece.chunk_N.nc (make_sso_oifs.py, northern grid)
+        ism_sso_coupled: true
         # grtest2: the ESM writes this ice sheet's forcing into couple/pism_nh,
         # and gives it no ocean forcing
         forcing_in_own_dir: true

@@ -386,6 +386,59 @@ icon:
                macv2_sp: macv2_sp_hist
                greenhouse_gases: greenhouse_gases
 
+       # CERESMIP single-forcing (amip-aer) and all-but-one (amip-noaer) AMIP experiments
+       # (Schmidt et al. 2023), AMIP only (amip: True). "Aerosol" = anthropogenic aerosol
+       # = MACv2-SP plume optics + MACv2-SP CDNC (Twomey) scaling; the Kinne background
+       # (1850) is kept in both, volcanic aerosol counts as natural forcing.
+       # amip-aer: SST/sea ice + anthropogenic aerosol transient, everything else 1850
+       # (as PI-CTRL: GHG constants of the namelist template, piControl solar, land use 1850,
+       # ozone ${with_ozone}, use with_ozone: 5 for the CMIP7 1850 ozone file).
+       # irad_aero 19 = Kinne background (1850 file) + simple plumes, no volcanic aerosol.
+       'amip-aer':
+           add_namelist_changes:
+               NAMELIST_atm:
+                   radiation_nml:
+                       irad_aero: 19
+                       irad_o3: ${with_ozone}
+           amip_scale_cdnc_mode: 1
+           amip_land_use_change: false
+           add_forcing_files:
+               swflux: swflux_picontrol
+               ozone: ozone_picontrol
+               bc_land_frac: bc_land_frac_picontrol
+               macv2_sp: macv2_sp_hist
+
+       # amip-noaer: as cmip7hist (GHG, ozone, solar, land use, volcanic transient), but
+       # without the plumes and with the CDNC scaling fixed at 1850 (scale_cdnc_mode 2).
+       # ICON has no "Kinne 1850 + volcanic" option, so irad_aero 15 (transient Kinne +
+       # volcanic) is used with the 1850 fine-mode Kinne file linked for every year
+       # (bc_aeropt_kinne_sw_b14_fin_<year>.nc); the coarse-mode files are not yearly.
+       # The background aerosol is then identical to irad_aero 18 (same 1850 file).
+       'amip-noaer':
+           add_namelist_changes:
+               NAMELIST_atm:
+                   radiation_nml:
+                       irad_aero: 15
+                       irad_o3: 5
+                       irad_co2: 4
+                       irad_ch4: 4
+                       irad_n2o: 4
+                       irad_cfc11: 4
+                       irad_cfc12: 4
+                   ccycle_nml:
+                       ccycle_config%ico2conc: 4
+           amip_scale_cdnc_mode: 2
+           amip_land_use_change: true
+           add_forcing_files:
+               swflux: swflux_hist
+               ozone: ozone_hist
+               bc_land_frac: bc_land_frac_picontrol
+               bc_land_frac_hist: bc_land_frac_hist
+               volc_hist: volc_hist
+               macv2_sp: macv2_sp_hist
+               greenhouse_gases: greenhouse_gases
+               bc_aeropt_kinne_sw_b14_fin_yearly: kinne_fin_1850_yearly
+
    # AMIP: standalone ICON with prescribed SST and sea ice, following Trang's
    # ICON-XPP CAP7 AMIP setup (mkexp, icon-mpim). The default (False) leaves the
    # coupled ICON-FESOM setup untouched.
@@ -621,6 +674,8 @@ icon:
       # historical + CMIP7 ScenarioMIP ${cmip7_scenario}, identical to the file above
       # for 1850-2023, which has fill values (9.97e36) from 2024 on
       macv2_sp_hist: ${input_dir}/common/MACv2_simple_plumes_cmip7/ScenarioMIP/SPv2.1_CMIP7_combined_hist-ScenarioMIP_${cmip7_scenario}_1850-2100.nc
+      # 1850 fine mode linked for every year (scenario amip-noaer, irad_aero 15)
+      kinne_fin_1850_yearly: ${aerosol_dir}/bc_aeropt_kinne_sw_b14_fin_1850.nc
       # CMIP7 greenhouse gases extended by GEOMAR: 2023 and 2024 from NOAA/GML
       # (the original 0001-2023 file has 2023 = 2022), 2025 = copy of 2024
       # (ICON interpolates between mid-year values and needs year+1)
@@ -738,6 +793,11 @@ icon:
          - need_all_years_of_run
          - need_year_after
          - need_2years_after
+      # only linked in scenario amip-noaer (irad_aero 15 reads year-1, year, year+1)
+      bc_aeropt_kinne_sw_b14_fin_yearly:
+         - need_all_years_of_run
+         - need_year_before
+         - need_year_after
 
         # Postprocessing
    monitoringscript: "run_qp_driver_r2b4_icon-esm-tools.sh"

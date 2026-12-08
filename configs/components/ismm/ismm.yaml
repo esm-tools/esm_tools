@@ -99,6 +99,15 @@ ismm:
     cissembel_averaging_window: ${coupling_time_step}
     start_date_yyyymmdd: "${start_date!syear}${start_date!smonth}${start_date!sday}"
 
+    # The regions, one entry each. A setup with a second ice sheet sets these
+    # to lists (awiesm3: general.greenland_coupled); one region keeps scalars.
+    num_coupled_regions: 1
+    region_file_list: "${ice_prefix}_pism2ece.nc"
+    region_prefix_list: "${ice_prefix}"
+    region_cissembel_list: ".false."
+    region_nx_list: "${nx}"
+    region_ny_list: "${ny}"
+
     namelist_changes:
         namelist.ismm:
             NAMISMM:
@@ -106,17 +115,17 @@ ismm:
                 TimeStepSec: "${coupling_time_step}"
                 CISSEMBEL_av: "${cissembel_averaging_window}"
                 StartDate: "${start_date_yyyymmdd}"
-                NumCoupledRegions: 1
+                NumCoupledRegions: ${num_coupled_regions}
                 # We do not wire basal melt and discharge to the runoff-mapper
                 # yet, so do not declare them: unpartnered OASIS fields are at
                 # best noise and at worst the -huge accumulation trap.
                 LSendToRunoffMapper: ".false."
             NAMISMARR:
-                FileListISM: "${ice_prefix}_pism2ece.nc"
-                PrefixListISM: "${ice_prefix}"
-                CISSEMBELBoolList: ".false."
-                GridListNX: "${nx}"
-                GridListNY: "${ny}"
+                FileListISM: ${region_file_list}
+                PrefixListISM: ${region_prefix_list}
+                CISSEMBELBoolList: ${region_cissembel_list}
+                GridListNX: ${region_nx_list}
+                GridListNY: ${region_ny_list}
 
     contact: "jan.streffing(at)awi.de"
 

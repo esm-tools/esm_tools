@@ -1,4 +1,11 @@
 pism:
+    # Where this ice sheet's own coupling files live (forcing, ice.griddes,
+    # geometry, discharge). The couple dir itself for a single ice sheet; a
+    # second ice sheet (pism_nh) uses a sub-directory of it, so that two PISM
+    # chains never write the same file. The files the ESM produces for all ice
+    # sheets stay in general.experiment_couple_dir.
+    ice_couple_dir: "${general.experiment_couple_dir}"
+
     choose_general.run_number:
         1:
             choose_lresume:
@@ -22,8 +29,8 @@ pism:
                 atmo_forcing: atmo_forcing
                 ocean_forcing: ocean_forcing
             input_sources:
-                atmo_forcing: "${general.experiment_couple_dir}/latest_atmo_forcing_file.nc"
-                ocean_forcing: "${general.experiment_couple_dir}/latest_ocean_forcing_file.nc"
+                atmo_forcing: "${ice_couple_dir}/latest_atmo_forcing_file.nc"
+                ocean_forcing: "${ice_couple_dir}/latest_ocean_forcing_file.nc"
             input_in_work:
                 atmo_forcing: "latest_atmo_forcing_file.nc"
                 ocean_forcing: "latest_ocean_forcing_file.nc"

@@ -20,12 +20,22 @@ def prepare_environment(config):
             "SMB_COUPLED": int(bool(general.get("smb_coupled", False))),
             "DEBM_COUPLED": int(bool(general.get("debm_coupled", False))),
             "ISM_PREFIX": config.get("ismm", {}).get("ice_prefix", "antar"),
+            # Further ISM-mapper regions, "prefix:couple_subdir ..." (Greenland:
+            # grnl:pism_nh); empty for one ice sheet
+            "ISM_EXTRA_REGIONS": _extra_regions(config),
             "ISM_OUTDATA_DIR": os.path.join(
                 general["experiment_dir"], "outdata", "ismm"
             ),
             }
     print (environment_dict)
     return environment_dict
+
+
+def _extra_regions(config):
+    if not config["general"].get("greenland_coupled", False):
+        return ""
+    ismm = config.get("ismm", {})
+    return f"{ismm.get('grnl_prefix', 'grnl')}:{ismm.get('grnl_couple_subdir', 'pism_nh')}"
 
 
 def _coupling_identity(config):

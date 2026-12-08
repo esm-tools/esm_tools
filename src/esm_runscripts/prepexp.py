@@ -276,13 +276,15 @@ def _create_folders(config, filetypes):
     filetypes: list
 
     """
+    # exist_ok: the chains of an iterative-coupling experiment are launched
+    # at the same time and create the shared experiment folders together; a
+    # check-then-create here lost the race (grtest2: pism_nh died on
+    # FileExistsError for analysis/).
     for filetype in filetypes:
         if not filetype == "ignore":
             if not filetype == "work":
-                if not os.path.exists(config[f"experiment_{filetype}_dir"]):
-                    os.makedirs(config[f"experiment_{filetype}_dir"])
-            if not os.path.exists(config[f"thisrun_{filetype}_dir"]):
-                os.makedirs(config[f"thisrun_{filetype}_dir"])
+                os.makedirs(config[f"experiment_{filetype}_dir"], exist_ok=True)
+            os.makedirs(config[f"thisrun_{filetype}_dir"], exist_ok=True)
 
 
 def _create_setup_folders(config):

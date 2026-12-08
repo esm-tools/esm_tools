@@ -171,6 +171,15 @@ def _oifs_source(config, key):
     return f"{prepifs_dir}/{stem}{expid}{tail}{suffix}"
 
 
+
+def _ice_chains(config):
+    """setup_names of model2, model3, ... of an iterative-coupling driver."""
+    names, index = [], 2
+    while "model" + str(index) in config:
+        names.append(config["model" + str(index)]["setup_name"])
+        index += 1
+    return names or ["pism"]
+
 def prepare_environment(config):
     # --- Auto-discover the ocp-tool OASIS-regen toolchain (ice2fesom) ---------
     # esm_tools installs ocp-tool (required_plugin) and the coupled model's OASIS
@@ -249,6 +258,10 @@ def prepare_environment(config):
             "WORK_DIR_fesom": config["general"]["thisrun_work_dir"],
             "number_of_years_for_forcing": config["model1"]["chunk_size"],
             "CHUNK_SIZE_pism_standalone": config["model2"]["chunk_size"],
+            # setup_names of the ice-sheet chains (every modelN but model1, the
+            # ESM), whose markers ice2fesom requires: "pism" for one ice sheet,
+            # "pism pism_nh" with Greenland as model3.
+            "ICE_CHAINS": " ".join(_ice_chains(config)),
             "CHUNK_START_DATE_fesom": config["general"]["chunk_start_date"],
             "CHUNK_END_DATE_fesom": config["general"]["chunk_end_date"],
             "FUNCTION_PATH": config["fesom"]["workflow"]["subjobs"]["couple_in"]["script_dir"],

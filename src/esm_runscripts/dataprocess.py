@@ -82,11 +82,27 @@ def assemble_filename(filename, dirname, config):
     return os.path.join(config["general"]["started_from"], filename)
 
 
+def _shell_value(value):
+    """A value as the right-hand side of ``export NAME=...``.
+
+    Unquoted, a value with a space is split by the shell: ``export
+    ICE_CHAINS=pism pism_nh`` sets ICE_CHAINS=pism and only marks a variable
+    pism_nh for export, silently (grtest3: ISM_RUNOFF_MAPS lost Greenland, so
+    no ismg runoff map was built). Such values are put in double quotes, which
+    keep $ expansion as before. Values without white space, and values that
+    are already quoted or hold a double quote, are written as they are.
+    """
+    s = str(value)
+    if any(c.isspace() for c in s) and s[:1] not in ("'", '"') and '"' not in s:
+        return f'"{s}"'
+    return s
+
+
 def export_string(environment_dict):
     export_string = []
     for entry in environment_dict:
         value = environment_dict[entry]
-        export_string.append(f"export {entry}={value}")
+        export_string.append(f"export {entry}={_shell_value(value)}")
     return export_string
 
 

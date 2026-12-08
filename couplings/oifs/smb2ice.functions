@@ -19,9 +19,64 @@ function smb2ice()
     echo "        =================================================================="
     echo "        *** S T A R T I N G    smb2ice ***"
 
+    # The first ice sheet's set goes to the experiment's couple dir, as it
+    # always has; every further ISM-mapper region (ISM_EXTRA_REGIONS,
+    # "prefix:subdir ...", e.g. Greenland "grnl:pism_nh") to its own ice
+    # sheet's couple dir, where that PISM chain reads it.
+    smb2ice_region "${ISM_PREFIX:-antar}" "${COUPLE_DIR}"
+    for _region in ${ISM_EXTRA_REGIONS:-} ; do
+        mkdir -p "${COUPLE_DIR}/${_region#*:}"
+        smb2ice_region "${_region%%:*}" "${COUPLE_DIR}/${_region#*:}"
+    done
+
+    # concurrent coupling: the cycle marker, once every ice sheet's set and the
+    # ocean set are in place
+    if [ "${COUPLING_MODE:-serial}" = "concurrent" ]; then
+        . ${FUNCTION_PATH}/../general/coupling_general.functions
+        _ok=1
+        for _f in ocean_file_for_ice.nc ocean.griddes ocean_names_for_ice.dat \
+                  atmosphere_file_for_ice.nc atmosphere_names_for_ice.dat ; do
+            [ -e "${COUPLE_DIR}/${_f}.chunk_${CHUNK_NUMBER}" ] || \
+                { echo " *** missing ${_f}.chunk_${CHUNK_NUMBER} ***"; _ok=0; }
+        done
+        for _region in ${ISM_EXTRA_REGIONS:-} ; do
+            for _f in atmosphere_file_for_ice.nc atmosphere_names_for_ice.dat ; do
+                [ -e "${COUPLE_DIR}/${_region#*:}/${_f}.chunk_${CHUNK_NUMBER}" ] || \
+                    { echo " *** missing ${_region#*:}/${_f}.chunk_${CHUNK_NUMBER} ***"; _ok=0; }
+            done
+        done
+        if [ ${_ok} -eq 1 ]; then
+            touch_coupling_marker "${COUPLE_DIR}/awiesm3_chunk_${CHUNK_NUMBER}.done"
+        else
+            echo "incomplete AWI->PISM handoff set for chunk ${CHUNK_NUMBER}" \
+                > "${COUPLE_DIR}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
+            exit 1
+        fi
+        unset _f _ok
+    fi
+
+    if [ "${HARVEST_PARALLEL_INI:-0}" = "1" ]; then
+        . ${FUNCTION_PATH}/../general/harvest.functions
+        harvest_pism_bootstrap
+    fi
+
+    unset _region
+    echo "        *** F I N I S H E D    smb2ice ***"
+    echo "        =================================================================="
+}
+
+
+## @fn smb2ice_region()
+## @brief One ISM-mapper region's chunk forcing: $1 its prefix, $2 the
+## directory its atmosphere_file_for_ice.nc and names file go to (with
+## .chunk_N copies in concurrent mode). Failures are reported to the
+## experiment's couple dir, where the chain watches for them.
+function smb2ice_region()
+{
     _src_dir=${ISM_OUTDATA_DIR:-${COUPLE_DIR}/../outdata/ismm}
-    _prefix=${ISM_PREFIX:-antar}
-    _out=${COUPLE_DIR}/atmosphere_file_for_ice.nc
+    _prefix=$1
+    _dst=$2
+    _out=${_dst}/atmosphere_file_for_ice.nc
 
     # Select THIS chunk's years only. outdata/ismm keeps every year the
     # experiment has ever written and is never pruned, so the plain
@@ -79,7 +134,7 @@ function smb2ice()
         cdo -s -O ymonmean -mergetime ${_files} ${_out}
     fi
 
-    cat > ${COUPLE_DIR}/atmosphere_names_for_ice.dat <<EOF
+    cat > ${_dst}/atmosphere_names_for_ice.dat <<EOF
 atmosphere_name_precipitation_liquid=${_prefix}_Precip_liquid
 atmosphere_units_precipitation_liquid=m/s
 atmosphere_name_precipitation_solid=${_prefix}_Precip_solid
@@ -96,7 +151,7 @@ EOF
     # dEBM2's surface mass balance, from the ISM-mapper (general.debm_coupled),
     # for PISM's ablation_method DEBM2. Already kg m-2 s-1.
     if [ "${DEBM_COUPLED:-0}" = "1" ]; then
-        cat >> ${COUPLE_DIR}/atmosphere_names_for_ice.dat <<EOF
+        cat >> ${_dst}/atmosphere_names_for_ice.dat <<EOF
 atmosphere_name_debm_smb=${_prefix}_dEBM_SMB
 atmosphere_units_debm_smb=kg m-2 s-1
 EOF
@@ -104,34 +159,12 @@ EOF
 
     cdo -s infon ${_out} 2>/dev/null | head -20
 
-    # concurrent coupling: publish the tagged files and the cycle marker
+    # concurrent coupling: publish the tagged files
     if [ "${COUPLING_MODE:-serial}" = "concurrent" ]; then
-        . ${FUNCTION_PATH}/../general/coupling_general.functions
         for _f in atmosphere_file_for_ice.nc atmosphere_names_for_ice.dat ; do
-            cp "${COUPLE_DIR}/${_f}" "${COUPLE_DIR}/${_f}.chunk_${CHUNK_NUMBER}"
+            cp "${_dst}/${_f}" "${_dst}/${_f}.chunk_${CHUNK_NUMBER}"
         done
-        _ok=1
-        for _f in ocean_file_for_ice.nc ocean.griddes ocean_names_for_ice.dat \
-                  atmosphere_file_for_ice.nc atmosphere_names_for_ice.dat ; do
-            [ -e "${COUPLE_DIR}/${_f}.chunk_${CHUNK_NUMBER}" ] || \
-                { echo " *** missing ${_f}.chunk_${CHUNK_NUMBER} ***"; _ok=0; }
-        done
-        if [ ${_ok} -eq 1 ]; then
-            touch_coupling_marker "${COUPLE_DIR}/awiesm3_chunk_${CHUNK_NUMBER}.done"
-        else
-            echo "incomplete AWI->PISM handoff set for chunk ${CHUNK_NUMBER}" \
-                > "${COUPLE_DIR}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
-            exit 1
-        fi
-        unset _f _ok
     fi
 
-    if [ "${HARVEST_PARALLEL_INI:-0}" = "1" ]; then
-        . ${FUNCTION_PATH}/../general/harvest.functions
-        harvest_pism_bootstrap
-    fi
-
-    unset _src_dir _prefix _out _files _nfiles _y0 _y1 _y _f _fy _want
-    echo "        *** F I N I S H E D    smb2ice ***"
-    echo "        =================================================================="
+    unset _src_dir _prefix _dst _out _files _nfiles _y0 _y1 _y _f _fy _want
 }

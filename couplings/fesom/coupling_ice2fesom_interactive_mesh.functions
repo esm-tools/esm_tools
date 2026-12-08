@@ -74,10 +74,39 @@ function ice2fesom {
     # function reads (fixed name is AWI-chain-private in concurrent mode).
     if [ "${COUPLING_MODE:-serial}" = "concurrent" ] && [ "${CHUNK_NUMBER:-1}" -gt 1 ]; then
         _i2f_tag=$(( CHUNK_NUMBER - 1 ))
-        require_coupling_marker "${COUPLE_DIR}/pism_chunk_${_i2f_tag}.done"
+        # every ice sheet's marker (ICE_CHAINS, env_fesom.py); this leg uses
+        # the products of the first one, pism
+        for _i2f_chain in ${ICE_CHAINS:-pism} ; do
+            require_coupling_marker "${COUPLE_DIR}/${_i2f_chain}_chunk_${_i2f_tag}.done"
+        done
+        unset _i2f_chain
         cp "${COUPLE_DIR}/latest_ice_geometry.chunk_${_i2f_tag}.nc" \
            "${COUPLE_DIR}/latest_ice_geometry.nc" || \
             couple_fail "ice2fesom FAILED: missing latest_ice_geometry.chunk_${_i2f_tag}.nc"
+        # The first ice sheet's orography (usurf_oifs) from its chunk N-1, as
+        # the base of this leg's antar_pism2ece.nc; stage_oasis_regen adds
+        # plit and plit_oifs to it. pism2esm writes the tagged file only with
+        # orography coupling, and then before its marker, so a missing file
+        # means no orography feedback: the fixed name stays as it is.
+        if [ -f "${COUPLE_DIR}/antar_pism2ece.chunk_${_i2f_tag}.nc" ]; then
+            cp "${COUPLE_DIR}/antar_pism2ece.chunk_${_i2f_tag}.nc" \
+               "${COUPLE_DIR}/antar_pism2ece.nc" || \
+                couple_fail "ice2fesom FAILED: cannot restage antar_pism2ece.chunk_${_i2f_tag}.nc"
+        fi
+        # Further ice sheets (ISM_EXTRA_REGIONS, "prefix:couple_subdir"):
+        # their geometry, for dEBM2's static fields, and their whole feedback
+        # file, for OIFS and the ISM-mapper, under the fixed names this leg's
+        # prepcompute reads from their couple subdir
+        for _i2f_region in ${ISM_EXTRA_REGIONS:-} ; do
+            _i2f_dir=${COUPLE_DIR}/${_i2f_region#*:}
+            cp "${_i2f_dir}/latest_ice_geometry.chunk_${_i2f_tag}.nc" \
+               "${_i2f_dir}/latest_ice_geometry.nc" || \
+                couple_fail "ice2fesom FAILED: missing ${_i2f_dir}/latest_ice_geometry.chunk_${_i2f_tag}.nc"
+            cp "${_i2f_dir}/${_i2f_region%%:*}_pism2ece.chunk_${_i2f_tag}.nc" \
+               "${_i2f_dir}/${_i2f_region%%:*}_pism2ece.nc" || \
+                couple_fail "ice2fesom FAILED: missing ${_i2f_dir}/${_i2f_region%%:*}_pism2ece.chunk_${_i2f_tag}.nc"
+        done
+        unset _i2f_region _i2f_dir
         CONCURRENT_EXFILE_TAG=".chunk_${_i2f_tag}"
         unset _i2f_tag
     fi
@@ -1011,7 +1040,15 @@ function fix_namcouple_feom_dim {
     # it), so stage it here. This subjob is run_after: prepcompute, so work/
     # already exists and won't be wiped afterwards. Done first so it happens
     # regardless of the namcouple early-returns below.
-    if [ -f "${COUPLE_DIR}/antar_pism2ece.nc" ]; then
+    # Concurrent chunk 1 uses the bundle's file, which prepcompute already put
+    # in work/. The PISM chain now writes its orography chunk-tagged
+    # (antar_pism2ece.chunk_N.nc), so couple/antar_pism2ece.nc is not there on
+    # chunk 1; this guard also covers experiments started before that, where
+    # a usurf_oifs-only file from the PISM chunk 1 replaced the bundle's plit
+    # and the ISM-mapper aborted on the missing time/y/x (grtest3).
+    if [ "${COUPLING_MODE:-serial}" = "concurrent" ] && [ "${CHUNK_NUMBER:-1}" -le 1 ]; then
+        echo " *   chunk 1: keeping the bundle's antar_pism2ece.nc in work/"
+    elif [ -f "${COUPLE_DIR}/antar_pism2ece.nc" ]; then
         cp -f "${COUPLE_DIR}/antar_pism2ece.nc" "${WORK_DIR_fesom}/antar_pism2ece.nc" \
             && echo " *   staged OIFS plit -> ${WORK_DIR_fesom}/antar_pism2ece.nc" \
             || echo " *   WARNING: failed to stage antar_pism2ece.nc into work/"
@@ -1191,7 +1228,7 @@ function regenerate_oasis_weights {
 from pathlib import Path
 from ocp_tool.dynamic_regen import regenerate_for_submesh
 from ocp_tool.oasis_weights import (
-    generate_weights, awiesm3_feom_links, awiesm3_ismp_links,
+    Link, generate_weights, awiesm3_feom_links, awiesm3_ismp_links,
     _set_feom_mask_active, _strip_feom_corners)
 
 method = '${OASIS_REMAP_METHOD:-existing}'
@@ -1232,6 +1269,14 @@ links = awiesm3_feom_links(atm_grid='A096', method=method)
 if ${SMB_COUPLED:-0}:
     links += awiesm3_ismp_links(atm_grid='A096', ice_grid='${ISM_GRID:-ismp}',
                                 method='${ISM_REMAP_METHOD:-gauswgt}')
+    # Further ISM-mapper regions (Greenland): the same three links on their
+    # grid, and their dEBM2 runoff to the runoff mapper (EC-Earth4's map, as
+    # the namcouple entry). The first region's ismp -> RnfA comes from the
+    # template rmp set.
+    for g in '${ISM_EXTRA_GRIDS:-}'.split():
+        links += awiesm3_ismp_links(atm_grid='A096', ice_grid=g,
+                                    method='${ISM_REMAP_METHOD:-gauswgt}')
+        links.append(Link(g, 'RnfA', 'BILINEAR LR SCALAR LATITUDE 1'))
 print('weight links:', [(l.source, l.target, l.map_name) for l in links], flush=True)
 generate_weights('${out_dir}', links=links, atm_grid='A096', method=method,
                  threads=${OCP_WEIGHTGEN_THREADS:-8}, use_corners=use_corners,
@@ -1247,8 +1292,10 @@ subprocess.check_call(['${OCP_WEIGHTGEN_DRIVER_PY}',
 PYEOF
 
     # One task per link so they run concurrently. awiesm3_feom_links returns 5,
-    # plus 3 for the ice sheet.
-    local nlinks=${OCP_WEIGHTGEN_NLINKS:-$([ "${SMB_COUPLED:-0}" = "1" ] && echo 8 || echo 5)}
+    # plus 3 for the ice sheet, plus 4 for each further region.
+    local _n_extra
+    _n_extra=$(echo ${ISM_EXTRA_GRIDS:-} | wc -w)
+    local nlinks=${OCP_WEIGHTGEN_NLINKS:-$([ "${SMB_COUPLED:-0}" = "1" ] && echo $(( 8 + 4 * _n_extra )) || echo 5)}
     if [ -n "${SLURM_JOB_ID:-}" ]; then
         # Already inside an allocation (couple_in on a compute node): the per-link
         # srun steps run within it (concurrent if it has >= nlinks nodes/tasks).
@@ -1282,6 +1329,25 @@ SBEOF
     if [ "${n}" -lt 4 ]; then
         echo " *   regenerate_oasis_weights: expected 4 rmp_*feom*.nc, found ${n}"
         return 1
+    fi
+
+    # The ice sheets' runoff on land-only conservative maps to the runoff mapper
+    # (general.ism_runoff_conservative): rmp_<grid>_to_RnfA_CONSLAND.nc from
+    # this leg's grids/areas/masks, every ice-sheet cell to one RnfA land cell
+    # of its basin (ISM_RUNOFF_MAPS "grid:basin[,basin] ...").
+    if [ "${ISM_RUNOFF_CONSERVATIVE:-0}" = "1" ]; then
+        : "${RNFMAP_RUNOFF_MAPS:?regenerate_oasis_weights: RNFMAP_RUNOFF_MAPS not set}"
+        local _spec _grid _bargs _b
+        for _spec in ${ISM_RUNOFF_MAPS:-} ; do
+            _grid=${_spec%%:*}
+            _bargs=""
+            for _b in $(echo ${_spec#*:} | tr ',' ' ') ; do _bargs="${_bargs} --basins ${_b}"; done
+            ${OCP_WEIGHTGEN_DRIVER_PY} ${FUNCTION_PATH}/../pism/make_ism_runoff_map.py \
+                --oasis-dir "${out_dir}" --runoff-maps "${RNFMAP_RUNOFF_MAPS}" \
+                --src-grid ${_grid} ${_bargs} \
+                --out "${out_dir}/rmp_${_grid}_to_RnfA_CONSLAND.nc" \
+                || { echo " *   regenerate_oasis_weights: make_ism_runoff_map ${_grid} FAILED"; return 1; }
+        done
     fi
 
     # Carry over the mesh-independent remap weights (e.g. runoff R096->RnfA) by

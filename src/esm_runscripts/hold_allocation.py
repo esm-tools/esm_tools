@@ -132,11 +132,21 @@ def leg_estimate_seconds(config):
 
 
 def wait_for_marker(config, needed):
-    """Block until the sibling marker ``needed`` exists, as long as another leg still
-    fits into this job and hold_max_wait_minutes is not exceeded. Returns True if the
-    marker is there. The wait is recorded in ESM_HOLD_WAITED so that it does not
-    count towards the leg-length estimate."""
-    if not needed or os.path.isfile(needed):
+    """Block until the marker(s) ``needed`` (one path or a list) all exist, as long
+    as another leg still fits into this job and hold_max_wait_minutes is not
+    exceeded. Returns True if they are there. The wait is recorded in
+    ESM_HOLD_WAITED so that it does not count towards the leg-length estimate."""
+    if not needed:
+        return True
+    markers = [needed] if isinstance(needed, str) else list(needed)
+
+    def missing():
+        return [m for m in markers if not os.path.isfile(m)]
+
+    def names(paths):
+        return ", ".join(os.path.basename(p) for p in paths)
+
+    if not missing():
         return True
     remaining = remaining_seconds()
     if remaining is None:
@@ -148,26 +158,26 @@ def wait_for_marker(config, needed):
     if budget <= 0:
         _log(
             f"hold_allocation: {remaining / 60:.0f} min left, next leg needs about "
-            f"{estimate / 60:.0f} min; not waiting for {os.path.basename(needed)}"
+            f"{estimate / 60:.0f} min; not waiting for {names(missing())}"
         )
         return False
     poll = max(5.0, float(config["general"].get("hold_poll_seconds", 30)))
     _log(
         f"hold_allocation: waiting up to {budget / 60:.0f} min in this allocation for "
-        f"{os.path.basename(needed)}"
+        f"{names(missing())}"
     )
     t0 = time.time()
     while time.time() - t0 < budget:
-        if os.path.isfile(needed):
+        if not missing():
             break
         time.sleep(poll)
     waited = time.time() - t0
     os.environ[ENV_WAITED] = str(float(os.environ.get(ENV_WAITED, 0)) + waited)
-    if os.path.isfile(needed):
-        _log(f"hold_allocation: {os.path.basename(needed)} arrived after {waited / 60:.1f} min")
+    if not missing():
+        _log(f"hold_allocation: {names(markers)} arrived after {waited / 60:.1f} min")
         return True
     _log(
-        f"hold_allocation: {os.path.basename(needed)} still missing after "
+        f"hold_allocation: {names(missing())} still missing after "
         f"{waited / 60:.0f} min; falling back to park"
     )
     return False

@@ -287,5 +287,13 @@
     <field id="pextra_112" long_name="Cloud ice tendency from vert. diff (with GWD and surf) and cloud"                    unit="kg/kg/s * s" />
     <field id="pextra_113" long_name="Precip. flux from cloud scheme - liquid"                                             unit="kg/(m2 s) * s" />
     <field id="pextra_114" long_name="Precip. flux from cloud scheme - ice"                                                unit="kg/(m2 s) * s" />
+    <field id="pextra_115" long_name="PBL diagnostics (lev 7 inversion, 8 EIS, 9 PBL type, 10-13 PBL type counts)"           unit="mixed" />
+    <field id="pextra_116" long_name="Clear-sky shortwave heating rate (AWI)"                                               unit="K/s * s" />
+    <field id="pextra_117" long_name="Clear-sky longwave heating rate (AWI)"                                                unit="K/s * s" />
+    <field id="pextra_118" long_name="All-sky shortwave heating rate (AWI)"                                                 unit="K/s * s" />
+    <field id="pextra_119" long_name="Cloud budget slot 29 (AWI 2026-11-21 cldbud, GRIB 82)" unit="1" />
+    <field id="pextra_120" long_name="Cloud budget slot 30 (AWI 2026-11-21 cldbud, GRIB 83)" unit="1" />
+    <field id="pextra_121" long_name="Cloud budget slot 31 (AWI 2026-11-21 cldbud, GRIB 84)" unit="1" />
+    <field id="pextra_122" long_name="Cloud budget slot 32 (AWI 2026-11-21 cldbud, GRIB 85)" unit="1" />
   </field_group>
 </field_definition>

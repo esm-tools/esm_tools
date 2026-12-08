@@ -1,0 +1,160 @@
+# grtest2 (2026-12-03): grtest_pism_nh.yaml for stage 3 (see grtest2_couple.yaml):
+# Greenland exchanges with AWI-ESM3. Changes against grtest: "grtest2:".
+#   surface  chunk 1 piGrSIA5's fixed forcing (no AWI-ESM3 year exists yet), then
+#            the ISM-mapper's dEBM2 SMB for Greenland (ablation_method DEBM2),
+#            which smb2ice writes into couple/pism_nh
+#   ocean    PISM's constant ocean with melt rate 0: no sub-shelf or frontal
+#            melt (user decision 2026-12-03), no ocean files from the ESM
+#   feedback grnl_pism2ece.nc (plit, plit_oifs, usurf_oifs) every leg
+#            (make_pism2ece_region.py); land connected to the domain edge
+#            (Iceland, Svalbard, Baffin) is left out everywhere (region_mask.py)
+# grtest (2026-12-02): Greenland PISM 5 km as the second ice sheet (setup pism_nh,
+# model3 in grtest_couple.yaml). Stage 1: FIXED forcing and no feedback to
+# AWI-ESM3. The chain still waits for awiesm3's markers every leg, so the test is
+# the rendezvous and the pism_nh namespace, not the Greenland climate.
+#
+# Initial state: a270124's piGrSIA5 (PI Greenland under AWI-ESM 2 / ECHAM6
+# forcing), restart at the end of 29369, on the 337x577 5 km grid (not
+# pism.domains' 301x561). Parameters and forcing as piGrSIA5 (its restart's
+# :command attribute). piGrSIA5 discharge ~750 Gt/yr, SMB ~775 Gt/yr.
+general:
+        setup_name: pism_nh
+        compute_time: "02:00:00"   # grtest3: 2 h for the test (user, 2026-12-04); dbq6 used 08:00:00
+        initial_date: "29370-01-01"
+        # 3 chunks x 50 yr; must end on the same cycle as grtest_ocean.yaml
+        final_date: "29519-12-31"
+        user: !ENV ${USER}
+        choose_computer.name:
+                levante:
+                        antfill_root: "/work/ab0246/${general.user}"
+                        model_code_dir: "/work/ab0246/${general.user}/model_codes/awiesm3-develop-is"
+                        conda_env_dir: "/work/ab0246/a270234/conda/envs"
+                        shared_a270092: "/work/ab0246/a270092"
+                        shared_a270234: "/work/ab0246/a270234"
+        base_dir: "${general.antfill_root}/runtime/awiesm3-develop-is/"
+        script_dir: "${general.esm_configs_dir}/../couplings/"
+        # = model3.chunk_size in grtest_couple.yaml
+        nyear: 50
+        change_ocean: 0
+        # relative to the experiment's couple dir: this ice sheet's own sub-directory
+        files_to_wait_for:
+            - "pism_nh/latest_atmo_forcing_file.nc"   # grtest2: no ocean forcing file
+        use_venv: False
+
+computer:
+    # every job of this experiment runs the greenland-pism worktree (see grtest_ocean.yaml)
+    add_export_vars:
+        VIRTUAL_ENV: "/work/ab0246/a270234/venvs/esm_gris"
+        PATH: "/work/ab0246/a270234/venvs/esm_gris/bin:$PATH"
+
+pism_nh:
+        python_binary: "${general.conda_env_dir}/ocp-tool2/bin/python"
+        version: "github1.2.1"
+        resolution: "5km"
+        domain: "greenland"
+        # the 337x577 grid of piGrSIA5 and of the pool's pismr_greenland_5km.griddes
+        nx: 337
+        ny: 577
+        model_dir: "/work/ab0246/a270234/model_codes/pism-1.2.1-icebergfix/"
+        lresume: 1
+        spinup_file: "/work/ba0989/a270124/PalModII/experiments/piGrSIA5_pism/restart/pism/piGrSIA5_pism_pismr_restart_293600101-293691231.nc"
+        ini_parent_exp_id: "bla"
+        ini_parent_date: "1-1-1"
+        ini_restart_dir: "bla"
+        force_bootstrap_first_run: False
+        pool_dir: "${general.shared_a270092}/input/pism/"
+        # 4 nodes: ~25 s per model year at 5 km, 50 yr ~21 min < AWI year (2 nodes ~36 s,
+        # 1 node ~62 s), benchmark 2026-12-02; user decision 2026-12-02: 4 nodes, 50 yr
+        choose_computer.partitions.compute.cores_per_node:
+                128:
+                        nnodes: 4
+                        nproca: 512
+                        nprocb: 1
+        ts_interval: "1"
+        ex_interval: "yearly"
+        thk_threshold: 5.0
+        select_min_glacial_depth: 1
+
+        # Calving/icebergs not passed on yet (waits for the fesom_icb_pism plugin).
+        iceberg_coupling: 0
+        change_ocean: 0
+        # Only Antarctica prebuilds the next awiesm3 couple_in.
+        couple_in_prebuild_in_pism: false
+
+        # grtest2: feedback to AWI-ESM3. pism2esm writes the whole
+        # grnl_pism2ece.chunk_N.nc (plit for the ISM-mapper, plit_oifs and
+        # usurf_oifs for OIFS); ice2fesom restages it in couple/pism_nh.
+        ism_orog_coupled: true
+        ism_region_prefix: grnl
+        # grtest2: the ESM writes this ice sheet's forcing into couple/pism_nh,
+        # and gives it no ocean forcing
+        forcing_in_own_dir: true
+        ocean_from_esm: false
+        # grtest2: no mass balance on land connected to the domain edge
+        drop_edge_land: true
+
+        # grtest2: chunk 1 from piGrSIA5's fixed surface forcing, then dEBM2's SMB
+        # from the ISM-mapper; the forcing is already on this grid (regrid NONE)
+        regrid_method: "NONE"
+        ablation_method: "DEBM2"
+        choose_general.chunk_number:
+                1:
+                        fixed_atmo_forcing: "/work/ba0989/a270124/PalModII/experiments/piGrSIA5_for_bootstrap_30y/couple/surface_given_file_10030-01-01T00:00:00-10059-12-31T00:00:00.nc"
+
+        kv_pairs:
+            stress_balance.model: "ssa+sia"
+            stress_balance.sia.max_diffusivity: 800
+            sia_e: 5.0
+            ssa_e: 1.0
+            basal_resistance.pseudo_plastic.q: 0.25
+            basal_resistance.pseudo_plastic.u_threshold: 100
+            basal_yield_stress.mohr_coulomb.till_effective_fraction_overburden: 0.01
+            basal_yield_stress.mohr_coulomb.till_phi_default: 30
+            basal_yield_stress.mohr_coulomb.till_cohesion: 0
+            basal_yield_stress.mohr_coulomb.till_compressibility_coefficient: 0.12
+            hydrology.tillwat_max: 1
+            bed_deformation.model: "lc"
+            calving.methods: 'eigen_calving,thickness_calving'
+            # piGrSIA5 ran the official v1.2.1, whose default K is 0 (no eigen
+            # calving in effect); our build's default is 5e17. With 5e17 the restart
+            # loses ~2300 Gt in the first year and discharges ~950 instead of ~770
+            # Gt/yr (benchmark 2026-12-02). max_speed: v1.2.1's default as well.
+            calving.eigen_calving.K: 0
+            stress_balance.ssa.fd.max_speed: 300000
+            calving.thickness_calving.threshold: 200
+            ocean.pik_melt_factor: "1e-2"
+        flags:
+            - "pik"
+            - "basal_resistance.pseudo_plastic.enabled"
+            - "basal_yield_stress.slippery_grounding_lines"
+        couplers:
+            surface:
+                given:
+                    files:
+                        surface_given_file: "latest_atmo_forcing_file.nc"
+                    kv_pairs:
+                        surface_given_period: 1
+            # grtest2: no ocean melt for Greenland (PISM's default 0.0519 m/yr)
+            ocean:
+                constant:
+                    kv_pairs:
+                        ocean.constant.melt_rate: 0.0
+        workflow:
+            next_run_triggered_by: couple_out
+            subjobs:
+                couple_in:
+                        nproc: 1
+                        run_before: prepcompute
+                        script: real_esm2pism.functions
+                        script_dir: ${general.script_dir}/pism
+                        call_function: esm2pism
+                        env_preparation: env_pism.py
+                        run_only: first_run_in_chunk
+                couple_out:
+                        nproc: 1
+                        run_after: tidy
+                        script: coupling_pism2esm.functions
+                        script_dir: ${general.script_dir}/pism
+                        call_function: pism2esm
+                        env_preparation: env_pism2awiesm.py
+                        run_only: last_run_in_chunk

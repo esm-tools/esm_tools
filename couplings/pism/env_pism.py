@@ -20,18 +20,65 @@ def _bootstrap_forcing_dir(config):
     return os.path.dirname(max(hits, key=os.path.getmtime))
 
 
+
+def _own_model_block(config):
+    """The modelN block of the coupling driver that runs this chain."""
+    own = config["general"]["setup_name"]
+    index = 1
+    while "model" + str(index) in config:
+        if config["model" + str(index)].get("setup_name") == own:
+            return config["model" + str(index)]
+        index += 1
+    return config["model2"]
+
+
+def _ice_dirs(config):
+    """(this ice sheet's own couple dir, the experiment's couple dir).
+
+    The two are the same for a single ice sheet. A second one (pism_nh) keeps
+    its own files in a sub-directory (its ice_couple_dir), while the files the
+    ESM writes for all ice sheets, the coupling markers and the failure
+    sentinel stay in the experiment's couple dir."""
+    couple = config["general"]["experiment_couple_dir"]
+    own = config[config["general"]["setup_name"]].get("ice_couple_dir", couple) or couple
+    return own, couple
+
+
 def prepare_environment(config):
     default_input_grid = config["general"]["experiment_couple_dir"] +"/ice.griddes"
     concurrent = config["general"].get("coupling_mode", "serial") == "concurrent"
     environment_dict = {
             "COUPLING_MODE": config["general"].get("coupling_mode", "serial"),
             "CHUNK_NUMBER": config["general"].get("chunk_number", 0),
-            "COUPLING_FAIL_SUFFIX": ".pism" if concurrent else "",
+            "COUPLING_FAIL_SUFFIX": ("." + config["general"]["setup_name"]) if concurrent else "",
             "PISM_BOOTSTRAP_DIR": _bootstrap_forcing_dir(config) if concurrent else "",
+            # Fixed forcing (test setups): PISM-ready surface and ocean files
+            # copied as latest_atmo/ocean_forcing_file.nc every leg instead of
+            # being made from the ESM's output. The chain still waits for the
+            # ESM's markers. Empty (default): forcing from the ESM.
+            "PISM_FIXED_ATMO_FORCING": config[config["general"]["setup_name"]].get("fixed_atmo_forcing", ""),
+            "PISM_FIXED_OCEAN_FORCING": config[config["general"]["setup_name"]].get("fixed_ocean_forcing", ""),
+            # A regional domain that cuts into neighbouring land (Greenland's
+            # reaches Iceland, Svalbard, Baffin): no mass balance on land
+            # connected to the domain edge (region_mask.py).
+            "PISM_DROP_EDGE_LAND": int(bool(config[config["general"]["setup_name"]].get("drop_edge_land", False))),
+            # Does the ESM provide this ice sheet's ocean forcing? Greenland
+            # (ocean constant, melt rate 0) does not: no ocean files to copy,
+            # no ocean2pism.
+            "PISM_OCEAN_FROM_ESM": int(bool(config[config["general"]["setup_name"]].get("ocean_from_esm", True))),
+            # A second ice sheet: the ESM writes its forcing set into this ice
+            # sheet's own couple dir, not the experiment's (smb2ice regions).
+            "PISM_FORCING_IN_OWN_DIR": int(bool(config[config["general"]["setup_name"]].get("forcing_in_own_dir", False))),
             "PISM_TO_OCEAN": 0,
             "iter_coup_interact_method_oce2ice": config[config["general"]["setup_name"]].get("oce2ice_method", "OCEANTEMPSALT"),
             "OCEAN_TO_PISM": int(config["general"]["first_run_in_chunk"]),
-            "COUPLE_DIR": config["general"]["experiment_couple_dir"],
+            # COUPLE_DIR is this ice sheet's own couple dir (ice_couple_dir);
+            # GLOBAL_COUPLE_DIR the experiment's, for the ESM's files, the
+            # markers and the sentinel. Identical for a single ice sheet.
+            "COUPLE_DIR": _ice_dirs(config)[0],
+            "GLOBAL_COUPLE_DIR": _ice_dirs(config)[1],
+            # setup_name of this chain: names its done-marker
+            "ICE_CHAIN": config["general"]["setup_name"],
             "VERSION_pism": config[config["general"]["setup_name"]]["version"].replace("github", "").replace("index", "").replace("snowflake", "")[:3],
             "POOL_DIR_pism": config[config["general"]["setup_name"]]["pool_dir"],
             
@@ -56,7 +103,7 @@ def prepare_environment(config):
             "SPINUP_FILE_pism": config[config["general"]["setup_name"]]["spinup_file"],
             #"MESH_DIR_fesom": config["general"]["mesh_dir"],
             "FUNCTION_PATH": config[config["general"]["setup_name"]]["workflow"]["subjobs"]["couple_in"]["script_dir"],
-            "CHUNK_SIZE_pism_standalone": config["model2"]["chunk_size"],
+            "CHUNK_SIZE_pism_standalone": _own_model_block(config)["chunk_size"],
             #"iter_coup_interact_method_ice2oce": "BASALSHELF_WATER_ICEBERG_MODEL",
             "MACHINE": config["computer"]["name"],
             "DOMAIN_pism": config[config["general"]["setup_name"]]["domain"],

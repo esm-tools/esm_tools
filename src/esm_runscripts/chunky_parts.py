@@ -270,8 +270,17 @@ def prev_chunk_info(config):
 
     prev_chunk_models = []
     config["general"]["prev_chunk_objs"] = []
+    # Concurrent coupling: only the chains this one depends on have a leg it
+    # follows. With more than two chains an ice-sheet chain does not wait for
+    # another ice sheet, whose date file may not exist yet.
+    if _coupling_mode(config) == "concurrent":
+        from . import concurrent_coupling  # imports this module
+
+        followed = concurrent_coupling.dependencies(config)
+    else:
+        followed = model_named_queue
     for model in model_named_queue:
-        if model == setup_name:
+        if model == setup_name or model not in followed:
             continue
 
         # prev_chunk finished_config
@@ -443,8 +452,9 @@ def _read_model_date_file(config, model):
 
 def _wait_for_sibling_date_file(config, model, timeout=1800, poll=10):
     """
-    Concurrent coupling: wait until the sibling chain's ``.date`` file has been
-    written for the leg whose done-marker this chunk was started on.
+    Concurrent coupling: wait until the ``.date`` file of ``model``, a chain this
+    one depends on, has been written for the leg whose done-marker this chunk was
+    started on.
 
     The sibling touches ``<model>_chunk_<N>.done`` in its couple_out step, but
     writes its ``.date`` file only at the end of its tidy job, a minute or two
@@ -458,10 +468,13 @@ def _wait_for_sibling_date_file(config, model, timeout=1800, poll=10):
         return
     from . import concurrent_coupling  # imports this module
 
-    if model != concurrent_coupling.sibling_name(config):
+    if model not in concurrent_coupling.dependencies(config):
         return
-    marker = concurrent_coupling.required_marker(config, config["general"]["chunk_number"])
-    if marker is None or not os.path.isfile(marker):
+    chunk = int(config["general"]["chunk_number"])
+    if chunk <= 1:
+        return
+    marker = concurrent_coupling.marker_path(config, model, chunk - 1)
+    if not os.path.isfile(marker):
         return  # not past the rendezvous: nothing to wait for
 
     expid = config["general"]["expid"]

@@ -81,6 +81,25 @@ general:
     # (bundles made before pism2esm wrote it). The PISM chain's spinup_file.
     debm2_ice_initial_state: ""
 
+    # A second ice sheet: Greenland as the PISM chain pism_nh (model3 of the
+    # couple runscript). It is a second ISM-mapper region (ismm grnl_*: its own
+    # OASIS grid and its own dEBM2), sends its plit and orography to OIFS like
+    # Antarctica, and its dEBM2 runoff replaces the atmosphere's in runoff
+    # basin 1 (Greenland). No ocean exchange: no cavities, ocean constant in
+    # PISM. Its icebergs come later (fesom_icb_pism plugin). Needs smb_coupled
+    # and debm_coupled; set it in the ocean runscript.
+    greenland_coupled: false
+
+    # The ice sheets' dEBM2 runoff to the runoff mapper on a conservative,
+    # land-only map (couplings/pism/make_ism_runoff_map.py, made every leg
+    # with the OASIS set) instead of BILINEAR: every ice-sheet cell goes wholly
+    # to one RnfA land cell of the ice sheet's basin, so all of the water is
+    # discharged. With BILINEAR the runoff on RnfA cells the runoff map calls
+    # sea is lost: dbq6b5 discharged 34 % of Antarctica's dEBM2 runoff.
+    # Changes the ocean's freshwater, so off by default (dbq6b5 and before);
+    # turn it on in new experiments (ocean runscript).
+    ism_runoff_conservative: false
+
     # PISM's surface height as the OIFS orography (ECE_ISM_OROG, and pism2esm
     # writing usurf_oifs every leg). Only acts with interactive_mesh and the
     # PISM chain; develop-is and v3.5-is turn it on. The PISM chain does not
@@ -838,7 +857,7 @@ oifs:
                             NAMECECFG:
                                 ECE_LANDICE: ".true."
                                 ECE_LANDICE_THRESH: 0.5
-                                NISMRGNS: 1
+                                NISMRGNS: ${ism_num_regions}
                                 # bare string: f90nml adds the Fortran quotes itself
                                 "ISMRGNPFX(1)": "antar"
                                 "ISMRGNCIS(1)": ".false."
@@ -859,7 +878,7 @@ oifs:
                             NAMECECFG:
                                 ECE_LANDICE: ".true."
                                 ECE_LANDICE_THRESH: 0.5
-                                NISMRGNS: 1
+                                NISMRGNS: ${ism_num_regions}
                                 "ISMRGNPFX(1)": "antar"
                                 "ISMRGNCIS(1)": ".false."
             # SMB exchange with the ISM-mapper, with the 2 m temperature as PISM's
@@ -892,6 +911,45 @@ oifs:
                         fort.4:
                             NAMECECFG:
                                 "ISMRGNDEBM(1)": ".true."
+
+            # A second ice sheet (general.greenland_coupled): Greenland, region 2.
+            # Its {prefix}_pism2ece.nc carries plit_oifs and usurf_oifs for
+            # suorog and plit for the ISM-mapper; all three come from PISM's own
+            # geometry (make_pism2ece_region.py in pism_nh's pism2esm), since
+            # Greenland's coastline does not move with the ocean mesh. Chunk 1
+            # takes it from the chunk-1 bundle, later chunks from the copy
+            # ice2fesom restages from pism_nh's tagged chunk-(N-1) file.
+            choose_general.greenland_coupled:
+                true:
+                    add_input_files:
+                        pism2ece_grnl: pism2ece_grnl
+                    add_input_in_work:
+                        pism2ece_grnl: ${ismm.grnl_prefix}_pism2ece.nc
+                    choose_general.chunk_number:
+                        1:
+                            add_input_sources:
+                                pism2ece_grnl: "${general.pism_cavity_ini_dir}/${ismm.grnl_prefix}_pism2ece.nc"
+                        "*":
+                            add_input_sources:
+                                pism2ece_grnl: "${general.experiment_couple_dir}/${ismm.grnl_couple_subdir}/${ismm.grnl_prefix}_pism2ece.nc"
+                    add_add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                        fort.4:
+                            NAMECECFG:
+                                "ISMRGNPFX(2)": "${ismm.grnl_prefix}"
+                                "ISMRGNCIS(2)": ".false."
+                    choose_general.debm_coupled:
+                        true:
+                            add_add_add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                                fort.4:
+                                    NAMECECFG:
+                                        "ISMRGNDEBM(2)": ".true."
+
+    # Number of ISM-mapper regions (fort.4 NISMRGNS): Antarctica, and Greenland
+    # with general.greenland_coupled.
+    ism_num_regions: 1
+    choose_general.greenland_coupled:
+        true:
+            ism_num_regions: 2
 
     res_level: ${resolution}${levels}
     atm_oce_fields: [A_Qns_oce, A_Qs_all, A_Precip_liquid, A_Precip_solid, A_Evap,
@@ -941,6 +999,11 @@ oifs:
                     grid: atma
                 PLIT_${ismm.ice_prefix}:
                     grid: atma
+            choose_general.greenland_coupled:
+                true:
+                    add_coupling_fields:
+                        PLIT_${ismm.grnl_prefix}:
+                            grid: atma
     # dEBM2's forcing, all over land, so on atmr like the other land fields
     choose_general.debm_coupled:
         true:
@@ -2197,15 +2260,42 @@ rnfmap:
             add_add_namelist_changes:
                 namelist.runoffmapper:
                     NAMRNFMAP:
-                        NumCoupledRegions: 1
-                        IgnoreAtmRunoffBasins: 66
+                        NumCoupledRegions: ${ism_num_regions}
+                        IgnoreAtmRunoffBasins: ${ignore_atm_runoff_basins}
                     NAMRNFMAPARRAYS:
-                        PrefixListISM: "${ismm.ice_prefix}"
-                        RecvISMFreshwater: ".false."
-                        RecvISMRunoff: ".true."
+                        PrefixListISM: ${ism_prefix_list}
+                        RecvISMFreshwater: ${ism_recv_freshwater}
+                        RecvISMRunoff: ${ism_recv_runoff}
             add_coupling_fields:
                 R_Runoff_${ismm.ice_prefix}:
                     grid: rnfa
+            # Greenland (general.greenland_coupled): its dEBM2 runoff replaces
+            # the atmosphere's in basin 1, which in the runoff map these runs
+            # read is Greenland alone (the Canadian Arctic part is basin 67).
+            choose_general.greenland_coupled:
+                true:
+                    ism_num_regions: 2
+                    ignore_atm_runoff_basins: [66, 1]
+                    ism_prefix_list: ["${ismm.ice_prefix}", "${ismm.grnl_prefix}"]
+                    ism_recv_freshwater: [false, false]
+                    ism_recv_runoff: [true, true]
+                    add_add_coupling_fields:
+                        R_Runoff_${ismm.grnl_prefix}:
+                            grid: rnfa
+                    # Basin 1 split: Greenland stays 1, the Canadian Arctic
+                    # part is basin 67 (couplings/pism/split_greenland_basin.py),
+                    # so ignoring 1 drops only Greenland's atmospheric runoff
+                    # and Greenland's water reaches only Greenland's coast
+                    add_input_sources:
+                        runoff_maps: ${general.pism_cavity_ini_dir}/runoff_maps_greenland.nc
+
+    # One entry per ISM-mapper region (NAMRNFMAPARRAYS); scalars for Antarctica
+    # alone. Basin 66 is everything south of 60S.
+    ism_num_regions: 1
+    ignore_atm_runoff_basins: 66
+    ism_prefix_list: "${ismm.ice_prefix}"
+    ism_recv_freshwater: ".false."
+    ism_recv_runoff: ".true."
 
     nproc: 1
     omp_num_threads: ${computer.partitions.compute.cores_per_node}
@@ -2253,6 +2343,28 @@ ismm:
     ice_prefix: antar
     nx: 761        # antarct_cr 8 km
     ny: 761
+
+    # The second region (general.greenland_coupled): Greenland, PISM chain
+    # pism_nh on piGrSIA5's 5 km grid. Its files live in the experiment's couple
+    # dir under grnl_couple_subdir (pism_nh's ice_couple_dir).
+    grnl_grid: ismg
+    grnl_prefix: grnl
+    grnl_nx: 337
+    grnl_ny: 577
+    grnl_couple_subdir: pism_nh
+    # dEBM2 for Greenland: the same parameters as Antarctica (decided with the
+    # dEBM2 developers, 2026-12-03); its own session, files and restart. hem is
+    # not a tuning parameter: it only sets the month the hydrological year
+    # starts (AIS after March, GIS after September), when dEBM2 takes the snow
+    # height that separates old from new snow, so Greenland needs GIS.
+    grnl_debm2_hem: GIS
+    grnl_debm2_firnmax: ${debm2_firnmax}
+    grnl_debm2_extra_params: ${debm2_extra_params}
+    # Later chunks: pism_nh's geometry of chunk N-1, which ice2fesom restages
+    # under the fixed name in its subdir; chunk 1 overrides these below.
+    grnl_debm2_geometry: "${general.experiment_couple_dir}/${grnl_couple_subdir}/latest_ice_geometry.nc"
+    grnl_debm2_surface_from: ""
+    grnl_debm2_cold_start: ""
 
     grids:
         ${ice_grid}:
@@ -2325,10 +2437,10 @@ ismm:
                     NAMISMM:
                         LSendDEBMRunoff: ".true."
                     NAMISMARR:
-                        DEBMBoolList: ".true."
-                        DEBMConfigList: "debm2_param.py"
-                        DEBMStaticList: "debm2_static.nc"
-                        DEBMRestartList: "${ice_prefix}_debm_restart.nc"
+                        DEBMBoolList: ${debm_bool_list}
+                        DEBMConfigList: ${debm_config_list}
+                        DEBMStaticList: ${debm_static_list}
+                        DEBMRestartList: ${debm_restart_list}
             # copy_files_to_thisrun has already put the inputs straight into
             # work/ when this runs (general.intermediate_movements), so grids.nc
             # is read there.
@@ -2375,7 +2487,7 @@ ismm:
                     add_add_namelist_changes:
                         namelist.ismm:
                             NAMISMARR:
-                                DEBMRunoffRestartList: "${ice_prefix}_debm_runoff_restart.nc"
+                                DEBMRunoffRestartList: ${debm_runoff_restart_list}
                     restart_in_files:
                         debm_restart: debm_restart
                         debm_runoff_restart: debm_runoff_restart
@@ -2385,6 +2497,109 @@ ismm:
                     restart_in_sources:
                         debm_restart: ${ice_prefix}_debm_restart.nc
                         debm_runoff_restart: ${ice_prefix}_debm_runoff_restart.nc
+
+    # One entry per region (NAMISMARR); scalars for Antarctica alone.
+    debm_bool_list: ".true."
+    debm_config_list: "debm2_param.py"
+    debm_static_list: "debm2_static.nc"
+    debm_restart_list: "${ice_prefix}_debm_restart.nc"
+    debm_runoff_restart_list: "${ice_prefix}_debm_runoff_restart.nc"
+
+    # Greenland as region 2 (general.greenland_coupled). Same direct fields as
+    # Antarctica, on its own grid, and its own dEBM2 session with its own
+    # parameter, static and restart files (one libdebm2.so, one handle each).
+    choose_general.greenland_coupled:
+        true:
+            num_coupled_regions: 2
+            region_file_list: ["${ice_prefix}_pism2ece.nc", "${grnl_prefix}_pism2ece.nc"]
+            region_prefix_list: ["${ice_prefix}", "${grnl_prefix}"]
+            region_cissembel_list: [false, false]
+            region_nx_list: ["${nx}", "${grnl_nx}"]
+            region_ny_list: ["${ny}", "${grnl_ny}"]
+            add_add_add_add_namelist_changes:
+                namelist.ismm:
+                    NAMISMARR:
+                        DomainIDList: [1, 2]
+            add_grids:
+                ${grnl_grid}:
+                    name: ${grnl_grid}
+                    nx: "${grnl_nx}"
+                    ny: "${grnl_ny}"
+                    oasis_grid_type: "LR"
+                    oyac_grid_type: "LL"
+                    oyac_io_per_node: 4
+            grnl_recv_fields: ["${grnl_prefix}_Precip_liquid", "${grnl_prefix}_Precip_solid",
+                "${grnl_prefix}_Evaporation", "${grnl_prefix}_Runoff", "${grnl_prefix}_Soil4T",
+                "${grnl_prefix}_SST"]
+            grnl_send_fields: ["${grnl_prefix}_plit"]
+            add_coupling_fields:
+                "[[grnl_recv_fields-->FIELD]]":
+                    grid: ${grnl_grid}
+                "[[grnl_send_fields-->FIELD]]":
+                    grid: ${grnl_grid}
+            # Greenland's outputs are <grnl_prefix>_smb_<year>.nc next to
+            # Antarctica's
+            add_outdata_files:
+                smb_grnl: smb_grnl
+            add_outdata_sources:
+                smb_grnl: ${grnl_prefix}_smb_*.nc
+            add_outdata_in_work:
+                smb_grnl: ${grnl_prefix}_smb_*.nc
+            choose_general.debm_coupled:
+                true:
+                    grnl_debm_fields: ["${grnl_prefix}_T2m", "${grnl_prefix}_SWd", "${grnl_prefix}_LWd",
+                        "${grnl_prefix}_TCC", "${grnl_prefix}_SWdTOA", "${grnl_prefix}_Orog",
+                        "${grnl_prefix}_debm_runoff"]
+                    add_add_coupling_fields:
+                        "[[grnl_debm_fields-->FIELD]]":
+                            grid: ${grnl_grid}
+                    debm_bool_list: [true, true]
+                    debm_config_list: ["debm2_param.py", "${grnl_prefix}_debm2_param.py"]
+                    debm_static_list: ["debm2_static.nc", "${grnl_prefix}_debm2_static.nc"]
+                    debm_restart_list: ["${ice_prefix}_debm_restart.nc", "${grnl_prefix}_debm_restart.nc"]
+                    debm_runoff_restart_list: ["${ice_prefix}_debm_runoff_restart.nc",
+                        "${grnl_prefix}_debm_runoff_restart.nc"]
+                    add_preprocess:
+                        debm2_prepare_grnl:
+                            method: "python3 ${general.esm_couplings_dir}/ismm/debm2_prepare.py
+                                --debm2-dir ${debm2_dir}
+                                --geometry ${grnl_debm2_geometry} ${grnl_debm2_surface_from}
+                                --param ${general.thisrun_work_dir}/${grnl_prefix}_debm2_param.py
+                                --static ${general.thisrun_work_dir}/${grnl_prefix}_debm2_static.nc
+                                --year ${start_date!syear} ${grnl_debm2_cold_start}
+                                --check-grid ${general.thisrun_work_dir}/grids.nc --grid-name ${grnl_grid}
+                                --exp ${general.expid} --hem ${grnl_debm2_hem} --drop-edge-land
+                                --biascorr ${debm2_biascorr} --subl ${debm2_atm_subl}
+                                --firnmax ${grnl_debm2_firnmax}
+                                --orbit-ecc ${debm2_orbit_ecc} --orbit-obl ${debm2_orbit_obl}
+                                --orbit-lonp ${debm2_orbit_lonp} --orbit-s0 ${debm2_orbit_s0}
+                                ${grnl_debm2_extra_params}"
+                            type: shell
+                    add_restart_out_files:
+                        debm_restart_grnl: debm_restart_grnl
+                        debm_runoff_restart_grnl: debm_runoff_restart_grnl
+                    add_restart_out_in_work:
+                        debm_restart_grnl: ${grnl_prefix}_debm_restart.nc
+                        debm_runoff_restart_grnl: ${grnl_prefix}_debm_runoff_restart.nc
+                    add_restart_out_sources:
+                        debm_restart_grnl: ${grnl_prefix}_debm_restart.nc
+                        debm_runoff_restart_grnl: ${grnl_prefix}_debm_runoff_restart.nc
+                    # Chunk 1: the bundle's Greenland geometry, cold start
+                    # (later chunks: grnl_debm2_geometry's default)
+                    choose_general.chunk_number:
+                        1:
+                            grnl_debm2_geometry: "${general.pism_cavity_ini_dir}/${grnl_prefix}_latest_ice_geometry.nc"
+                            grnl_debm2_cold_start: "--init-restart ${general.thisrun_work_dir}/${grnl_prefix}_debm_restart.nc"
+                        "*":
+                            add_restart_in_files:
+                                debm_restart_grnl: debm_restart_grnl
+                                debm_runoff_restart_grnl: debm_runoff_restart_grnl
+                            add_restart_in_in_work:
+                                debm_restart_grnl: ${grnl_prefix}_debm_restart.nc
+                                debm_runoff_restart_grnl: ${grnl_prefix}_debm_runoff_restart.nc
+                            add_restart_in_sources:
+                                debm_restart_grnl: ${grnl_prefix}_debm_restart.nc
+                                debm_runoff_restart_grnl: ${grnl_prefix}_debm_runoff_restart.nc
 
 
 #########################################################################################
@@ -2660,6 +2875,15 @@ oasis3mct:
     # average, bilinear, no conservation step). Its weights are not in the
     # ocp-tool set; without them in the pool OASIS spends ~5 min making them.
     debm2_rnfa_rmp: rmp_${ismm.ice_grid}_to_RnfA_BILINEAR.nc
+    # The method of the ISM -> runoff-mapper entries (general.ism_runoff_conservative):
+    # bilinear_avg, or the land-only conservative map in the OASIS set,
+    # rmp_<grid>_to_RnfA_CONSLAND.nc (consland_* below)
+    ism_runoff_method: bilinear_avg
+    grnl_runoff_method: bilinear_avg
+    choose_general.ism_runoff_conservative:
+        true:
+            ism_runoff_method: consland_${ismm.ice_prefix}
+            grnl_runoff_method: consland_${ismm.grnl_prefix}
     choose_general.debm_coupled:
         true:
             add_input_files:
@@ -2684,7 +2908,55 @@ oasis3mct:
                     - 'PLIT_${ismm.ice_prefix} <--gauswgt_i-- ${ismm.ice_prefix}_plit'
                     - '${ismm.ice_prefix}_T2m:${ismm.ice_prefix}_SWd:${ismm.ice_prefix}_LWd:${ismm.ice_prefix}_TCC:${ismm.ice_prefix}_SWdTOA:${ismm.ice_prefix}_Orog
                       <--gauswgt_avg-- A_T2m_ISM:A_SWd_ISM:A_LWd_ISM:A_TCC_ISM:A_SWdTOA_ISM:A_Orog_ISM'
-                    - 'R_Runoff_${ismm.ice_prefix} <--bilinear_avg-- ${ismm.ice_prefix}_debm_runoff'
+                    - 'R_Runoff_${ismm.ice_prefix} <--${ism_runoff_method}-- ${ismm.ice_prefix}_debm_runoff'
+
+            # Greenland (general.greenland_coupled) as a second ISM-mapper
+            # region: the same OIFS fields to its own grid, its plit back, its
+            # dEBM2 runoff to the runoff mapper. The OIFS sources are shared
+            # with Antarctica (one field, two namcouple entries, as EC-Earth4
+            # does for antar and grtes). Restated list again, with Greenland's
+            # entries LAST so Antarctica's keep their entry index (LOCTRANS).
+            # The ismg -> RnfA weights come with the chunk-1 bundle and are
+            # regenerated with the other ISM links every leg.
+            choose_general.greenland_coupled:
+                true:
+                    add_coupling_directions:
+                        'atma->${ismm.grnl_grid}':
+                            lag: ${a2i_lag}
+                            seq: ${a2i_seq}
+                            coupling_time_step: ${ism_atmo_coupling_time_step}
+                            lag_overwrite: true
+                        'atmr->${ismm.grnl_grid}':
+                            lag: ${a2i_lag}
+                            seq: ${a2i_seq}
+                            coupling_time_step: ${ism_atmo_coupling_time_step}
+                            lag_overwrite: true
+                        '${ismm.grnl_grid}->atma':
+                            lag: ${i2a_lag}
+                            seq: ${i2a_seq}
+                            coupling_time_step: ${ism_atmo_coupling_time_step}
+                            lag_overwrite: true
+                        '${ismm.grnl_grid}->rnfa':
+                            lag: ${i2a_lag}
+                            seq: ${i2a_seq}
+                            coupling_time_step: ${ism_atmo_coupling_time_step}
+                            lag_overwrite: true
+                    add_add_add_coupling_target_fields:
+                        rstism.nc:
+                            - '${ismm.ice_prefix}_Precip_liquid:${ismm.ice_prefix}_Precip_solid:${ismm.ice_prefix}_Evaporation:${ismm.ice_prefix}_Soil4T:${ismm.ice_prefix}_Runoff
+                              <--gauswgt_avg-- A_Precip_liquid@atmr:A_Precip_solid@atmr:A_Evap_ISM:A_Soil4T_ISM:A_Runoff'
+                            - '${ismm.ice_prefix}_SST <--gauswgt_avg-- A_SST_ISM'
+                            - 'PLIT_${ismm.ice_prefix} <--gauswgt_i-- ${ismm.ice_prefix}_plit'
+                            - '${ismm.ice_prefix}_T2m:${ismm.ice_prefix}_SWd:${ismm.ice_prefix}_LWd:${ismm.ice_prefix}_TCC:${ismm.ice_prefix}_SWdTOA:${ismm.ice_prefix}_Orog
+                              <--gauswgt_avg-- A_T2m_ISM:A_SWd_ISM:A_LWd_ISM:A_TCC_ISM:A_SWdTOA_ISM:A_Orog_ISM'
+                            - 'R_Runoff_${ismm.ice_prefix} <--${ism_runoff_method}-- ${ismm.ice_prefix}_debm_runoff'
+                            - '${ismm.grnl_prefix}_Precip_liquid:${ismm.grnl_prefix}_Precip_solid:${ismm.grnl_prefix}_Evaporation:${ismm.grnl_prefix}_Soil4T:${ismm.grnl_prefix}_Runoff
+                              <--gauswgt_avg-- A_Precip_liquid@atmr:A_Precip_solid@atmr:A_Evap_ISM:A_Soil4T_ISM:A_Runoff'
+                            - '${ismm.grnl_prefix}_SST <--gauswgt_avg-- A_SST_ISM'
+                            - 'PLIT_${ismm.grnl_prefix} <--gauswgt_i-- ${ismm.grnl_prefix}_plit'
+                            - '${ismm.grnl_prefix}_T2m:${ismm.grnl_prefix}_SWd:${ismm.grnl_prefix}_LWd:${ismm.grnl_prefix}_TCC:${ismm.grnl_prefix}_SWdTOA:${ismm.grnl_prefix}_Orog
+                              <--gauswgt_avg-- A_T2m_ISM:A_SWd_ISM:A_LWd_ISM:A_TCC_ISM:A_SWdTOA_ISM:A_Orog_ISM'
+                            - 'R_Runoff_${ismm.grnl_prefix} <--${grnl_runoff_method}-- ${ismm.grnl_prefix}_debm_runoff'
 
 
     # emissions reader -> OpenIFS, no lag
@@ -2708,6 +2980,19 @@ oasis3mct:
                 - emissions_reader
 
     coupling_methods:
+        # The ice sheets' runoff to the runoff mapper on a precomputed land-only
+        # conservative map (general.ism_runoff_conservative); the file is made
+        # with the OASIS set every leg (and in the chunk-1 bundle)
+        consland_${ismm.ice_prefix}:
+            time_transformation: average
+            remapping:
+                mapping:
+                    mapname: rmp_${ismm.ice_grid}_to_RnfA_CONSLAND.nc
+        consland_${ismm.grnl_prefix}:
+            time_transformation: average
+            remapping:
+                mapping:
+                    mapname: rmp_${ismm.grnl_grid}_to_RnfA_CONSLAND.nc
         # conservative, keeps the global integral
         conserv_dest:
             time_transformation: instant

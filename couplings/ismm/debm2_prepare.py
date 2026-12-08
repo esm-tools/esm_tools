@@ -139,7 +139,7 @@ def read_geometry(path: Path, surface_from: Path | None = None):
     return lat, lon, usurf, mask, dx * dy / 1e6
 
 
-def build_static(lat, lon, usurf, mask, afac, cfg):
+def build_static(lat, lon, usurf, mask, afac, cfg, drop_edge_land=False):
     from debm_orbit import compute_orbit
     from debm_static import StaticFields
 
@@ -150,7 +150,19 @@ def build_static(lat, lon, usurf, mask, afac, cfg):
     # The physics runs on land and ice (dEBM2's AIS set-up uses the land-sea
     # mask, so ice-free ground gets an SMB too); the totals are over the ice.
     land = np.isfinite(mask) & (mask <= FLOATING)
-    ice = np.isfinite(mask) & ((mask == GROUNDED) | (mask == FLOATING))
+    if drop_edge_land:
+        # Only the ice sheet's own region (couplings/pism/region_mask.py): no
+        # melt, so no runoff, on land connected to the domain edge, whose
+        # runoff OASIS would copy around the globe and the runoff mapper would
+        # count twice. dEBM2's SMB there is the snowfall alone; the PISM side
+        # masks it with the same rule.
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pism"))
+        from region_mask import region
+        own = region(land)
+        print(f"debm2_prepare: {int((land & ~own).sum())} land cells connected to "
+              f"the domain edge left out")
+        land = own
+    ice = land & np.isfinite(mask) & ((mask == GROUNDED) | (mask == FLOATING))
     z_surf = np.where(np.isfinite(usurf), usurf, 0.0)
     orb = compute_orbit(lat, cfg)
     return StaticFields(
@@ -189,7 +201,10 @@ def main() -> None:
     ap.add_argument("--check-grid", type=Path)
     ap.add_argument("--grid-name", default="ismp")
     ap.add_argument("--exp", default="awiesm3")
-    ap.add_argument("--hem", default="AIS")
+    ap.add_argument("--hem", default="AIS",
+                    help="AIS or GIS: the hydrological year starts after March or September")
+    ap.add_argument("--drop-edge-land", action="store_true",
+                    help="leave out land connected to the domain edge (regional grids)")
     ap.add_argument("--biascorr", default="none")
     ap.add_argument("--subl", type=int, default=2)
     ap.add_argument("--firnmax", type=float, default=10000.0)
@@ -210,7 +225,7 @@ def main() -> None:
     write_param(a.param, a, afac)
     cfg = load_config(a.param)
 
-    static = build_static(lat, lon, usurf, mask, afac, cfg)
+    static = build_static(lat, lon, usurf, mask, afac, cfg, a.drop_edge_land)
     if a.check_grid is not None:
         if a.check_grid.exists():
             check_grid(static, a.check_grid, a.grid_name)

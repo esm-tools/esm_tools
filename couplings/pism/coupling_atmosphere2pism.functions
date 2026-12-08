@@ -338,7 +338,7 @@ ic_atm2pism_regrid_none() {
         # latest_atmo_forcing_file.nc symlink this function never got to make.
         if [ -n "${COUPLE_DIR:-}" ]; then
             echo "atmosphere2pism: forcing xsize ${_rn_nx}, ice grid ${_rn_want}" \
-                > "${COUPLE_DIR}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
+                > "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
         fi
         exit 1
     fi
@@ -439,7 +439,7 @@ ic_atm2pism_ablation_debm2() {
         # starting PISM without a surface forcing.
         if [ -n "${COUPLE_DIR:-}" ]; then
             echo "atmosphere2pism: DEBM2 but no dEBM2 SMB in the forcing" \
-                > "${COUPLE_DIR}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
+                > "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
         fi
         exit 9
     fi
@@ -465,6 +465,8 @@ ic_atm2pism_ablation_direct_make_surface_forcing() {
     for _v in ${_smb_vars} ${atmosphere_name_temperature_below_firn} ; do
         if ! cdo -s showname ${_dir_in} 2>/dev/null | tr ' ' '\n' | grep -qx "${_v}"; then
             echo " Missing >>${_v}<< in ${_dir_in}, the SMB needs ${_smb_vars} and a firn temperature"
+            echo "atmosphere2pism: ${_v} missing in atmosphere_file_for_ice.nc" \
+                > "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
             exit 9
         fi
     done
@@ -522,6 +524,22 @@ ic_atm2pism_ablation_direct_apply_mask() {
     cdo -s -O -expr,'icemask=((thk>0.0)||(topg>0.0))?1.0:0.0' \
         -seltimestep,-1 -selvar,thk,topg ${_dir_state} ${COUPLE_DIR}/mask_direct.nc \
         2>> ${COUPLE_DIR}/cdo_stderr_atm2pism
+
+    # A regional domain (pism.drop_edge_land, Greenland): no mass balance on
+    # land connected to the domain edge either (Iceland, Svalbard, Baffin
+    # pieces). dEBM2 leaves that land out too (debm2_prepare --drop-edge-land),
+    # where its SMB is the snowfall alone and would grow ice there.
+    if [ "x${PISM_DROP_EDGE_LAND:-0}" == "x1" ]; then
+        "${PYTHON_BINARY:-python3}" ${FUNCTION_PATH}/region_mask.py apply \
+            ${COUPLE_DIR}/mask_direct.nc ${_dir_state} \
+            || { echo " region_mask.py failed"
+                 # the sentinel observe.py reads: a bare exit only ends
+                 # couple_in, and PISM then runs on the previous chunk's
+                 # latest_atmo_forcing_file.nc (grtest3 chunks 2-3)
+                 echo "atmosphere2pism: region_mask.py failed" \
+                     > "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
+                 exit 9; }
+    fi
 
     cdo -s -O -setmisstoc,0 -ifthen ${COUPLE_DIR}/mask_direct.nc ${COUPLE_DIR}/smb_direct.nc \
         ${COUPLE_DIR}/smb_direct_masked.nc 2>> ${COUPLE_DIR}/cdo_stderr_atm2pism

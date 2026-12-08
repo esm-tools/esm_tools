@@ -82,7 +82,7 @@ pism2esm() {
         # no PISM output = the leg did not integrate; halt this chain instead of
         # exiting clean with no marker (the sibling would park forever)
         echo "pism2esm: no PISM output (${OUTPUT_DIR_pism}/latest_ex_file_pism.CHUNK.nc) -- leg did not integrate" \
-            > "${COUPLE_DIR}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
+            > "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
         echo " *** pism2esm FAILED: no PISM output; chunk ${CHUNK_NUMBER} produced nothing ***"
         exit 1
     else
@@ -116,9 +116,9 @@ pism2esm() {
             echo " ***   experiment   = >>${_exp_dir}<<"
             echo " ***   cwd          = >>$(pwd)<<"
             echo " ***   chunk        = ${CHUNK_NUMBER:-?}  suffix = >>${COUPLING_FAIL_SUFFIX:-}<<"
-            echo " ***   NOTE: the sibling chain will park on pism_chunk_${CHUNK_NUMBER:-?}.done"
+            echo " ***   NOTE: the sibling chain will park on ${ICE_CHAIN:-pism}_chunk_${CHUNK_NUMBER:-?}.done"
             echo " ***         and that marker is NOT going to be written."
-            for _d in "${COUPLE_DIR}" "$(pwd)" ; do
+            for _d in "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}" "$(pwd)" ; do
                 [ -n "${_d}" ] && [ -d "${_d}" ] && [ -w "${_d}" ] || continue
                 echo "pism2esm: $1" > "${_d}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}" \
                     && echo " ***   sentinel -> ${_d}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
@@ -126,10 +126,31 @@ pism2esm() {
             exit 1
         }
         _usurf_py=${FUNCTION_PATH}/make_usurf_oifs.py
+        _orog_out=${COUPLE_DIR}/antar_pism2ece.nc
+        # Concurrent mode: chunk-tagged, as the ice geometry. The fixed name is
+        # the AWI chain's: its ice2fesom adds plit to it and stages it for
+        # awiesm3 chunk N+1, and restages this chunk's file onto it first. An
+        # untagged write here reached awiesm3 one chunk early whenever this
+        # chain finished before the awiesm3 couple_in (long queue), and on
+        # chunk 1 replaced the bundle's file (grtest3, 2026-12-05).
+        if [ "${COUPLING_MODE:-serial}" = "concurrent" ]; then
+            rm -f "${COUPLE_DIR}/antar_pism2ece.chunk_${CHUNK_NUMBER}.nc"
+            _orog_out=${COUPLE_DIR}/antar_pism2ece.chunk_${CHUNK_NUMBER}.nc
+        fi
+        if [ -n "${ISM_REGION_PREFIX:-}" ]; then
+            # The whole feedback file of an ice sheet without a moving ocean
+            # (make_pism2ece_region.py), chunk-tagged in concurrent mode:
+            # ice2fesom restages it under the name OIFS and the ISM-mapper read
+            _usurf_py=${FUNCTION_PATH}/make_pism2ece_region.py
+            _orog_out=${COUPLE_DIR}/${ISM_REGION_PREFIX}_pism2ece.nc
+            if [ "${COUPLING_MODE:-serial}" = "concurrent" ]; then
+                _orog_out=${COUPLE_DIR}/${ISM_REGION_PREFIX}_pism2ece.chunk_${CHUNK_NUMBER}.nc
+            fi
+        fi
         # The experiment dir, resolved once so the failure message can name it.
         # It holds input/oifs, which the AWI chain populates -- this is the one
         # thing in pism2esm that depends on a directory the sibling owns.
-        _exp_dir=$(cd "${COUPLE_DIR}/.." 2>/dev/null && pwd)
+        _exp_dir=$(cd "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/.." 2>/dev/null && pwd)
         # ICMGG*INIT is read for the OIFS reduced-Gaussian grid definition ONLY, so
         # any copy of it will do. Under concurrent coupling the PISM chain reaches
         # here long before the AWI chain's FIRST tidy, and <exp>/input/oifs is only
@@ -155,8 +176,8 @@ pism2esm() {
         command -v "${ISM_OROG_PY:-python3}" >/dev/null 2>&1 \
             || _orog_fail "no usable python (ISM_OROG_PY=${ISM_OROG_PY:-python3}); set general.ism_orog_python"
         "${ISM_OROG_PY:-python3}" "${_usurf_py}" \
-            "${_geom_out}" "${_icmgg}" "${COUPLE_DIR}/antar_pism2ece.nc" \
-            || _orog_fail "make_usurf_oifs"
+            "${_geom_out}" "${_icmgg}" "${_orog_out}" \
+            || _orog_fail "$(basename ${_usurf_py} .py)"
         unset _usurf_py _icmgg _exp_dir _d
     fi
 
@@ -170,17 +191,21 @@ pism2esm() {
         cp "${OUTPUT_DIR_pism}/latest_ex_file_pism.nc" \
            "${OUTPUT_DIR_pism}/latest_ex_file_pism.chunk_${CHUNK_NUMBER}.nc" || _ok=0
         [ -e "${_geom_out}" ] || { echo " *** missing ${_geom_out} ***"; _ok=0; }
+        # this chunk's orography file belongs to the hand-off set of every ice sheet
+        if [[ "x${ISM_OROG_COUPLED:-0}" == "x1" ]]; then
+            [ -e "${_orog_out}" ] || { echo " *** missing ${_orog_out} ***"; _ok=0; }
+        fi
         if [ ${_ok} -eq 1 ]; then
             pism2esm_prebuild_couple_in
-            touch_coupling_marker "${COUPLE_DIR}/pism_chunk_${CHUNK_NUMBER}.done"
+            touch_coupling_marker "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/${ICE_CHAIN:-pism}_chunk_${CHUNK_NUMBER}.done"
         else
             echo "incomplete PISM->AWI handoff set for chunk ${CHUNK_NUMBER}" \
-                > "${COUPLE_DIR}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
+                > "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/.coupling_failed${COUPLING_FAIL_SUFFIX:-}"
             exit 1
         fi
         unset _ok
     fi
-    unset _geom_out
+    unset _geom_out _orog_out
 
     couple_timer "pism2esm: DONE"
 
@@ -199,8 +224,8 @@ function pism2esm_prebuild_couple_in {
     # marker already exists: the awiesm3 chain may then be building it right now.
     [ "${COUPLE_IN_PREBUILD_IN_PISM:-0}" = "1" ] || return 0
     [ "${COUPLING_MODE:-serial}" = "concurrent" ] || return 0
-    if [ -e "${COUPLE_DIR}/pism_chunk_${CHUNK_NUMBER}.done" ]; then
-        echo " *   pism_chunk_${CHUNK_NUMBER}.done already there; not prebuilding (rerun)"
+    if [ -e "${GLOBAL_COUPLE_DIR:-${COUPLE_DIR}}/${ICE_CHAIN:-pism}_chunk_${CHUNK_NUMBER}.done" ]; then
+        echo " *   ${ICE_CHAIN:-pism}_chunk_${CHUNK_NUMBER}.done already there; not prebuilding (rerun)"
         return 0
     fi
     couple_timer "pism2esm: prebuild awiesm3 couple_in"

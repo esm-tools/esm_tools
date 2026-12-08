@@ -204,11 +204,11 @@ def maybe_resubmit(config):
                 return config
 
         if concurrent and hold_allocation.active(config):
-            # keep the nodes and wait here for the sibling's marker; if it does not
+            # keep the nodes and wait here for the markers the next leg needs; if they do not
             # come in time, park_if_needed below parks as without hold_allocation
             hold_allocation.wait_for_marker(
                 config,
-                concurrent_coupling.required_marker(
+                concurrent_coupling.required_markers(
                     config, config["general"]["next_chunk_number"]
                 ),
             )

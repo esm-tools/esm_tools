@@ -74,6 +74,8 @@ ICON_BUNDLED_CFLAGS='-O2 -ftz'
 
 CXX="${intel_root}/bin/icpx"
 CXXFLAGS="${CFLAGS} -O2 -ftz --gcc-toolchain=${gcc_root}"
+# bundled CMake libraries (memman) get ICON_BUNDLED_CXXFLAGS, not CXXFLAGS
+ICON_BUNDLED_CXXFLAGS="-O2 -ftz --gcc-toolchain=${gcc_root}"
 
 CPPFLAGS="-I${hdf5_root}/include -I${netcdf_root}/include -I${eccodes_root}/include -I${fyaml_root}/include -I${xml2_root}/include/libxml2"
 
@@ -121,6 +123,7 @@ CXX="${CXX}" \
 FC="${FC}" \
 FCFLAGS="${FCFLAGS}" \
 ICON_BUNDLED_CFLAGS="${ICON_BUNDLED_CFLAGS}" \
+ICON_BUNDLED_CXXFLAGS="${ICON_BUNDLED_CXXFLAGS}" \
 ICON_CFLAGS="${ICON_CFLAGS}" \
 ICON_ECRAD_FCFLAGS="${ICON_ECRAD_FCFLAGS}" \
 ICON_FCFLAGS="${ICON_FCFLAGS}" \

@@ -1058,8 +1058,6 @@ oifs:
                         fort.4:
                             NAMECECFG:
                                 "ISMRGNDEBM(1)": ".true."
-        false:
-            add_prepcompute_recipe: ["oasis_rmp_rst_to_input"]
 
             # A second ice sheet (general.greenland_coupled): Greenland, region 2.
             # Its {prefix}_pism2ece.nc carries plit_oifs and usurf_oifs for
@@ -1092,6 +1090,8 @@ oifs:
                                 fort.4:
                                     NAMECECFG:
                                         "ISMRGNDEBM(2)": ".true."
+        false:
+            add_prepcompute_recipe: ["oasis_rmp_rst_to_input"]
 
     # Number of ISM-mapper regions (fort.4 NISMRGNS): Antarctica, and Greenland
     # with general.greenland_coupled.

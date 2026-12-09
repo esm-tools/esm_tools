@@ -982,15 +982,29 @@ def _compute_checksums_for_dir(config, target):
 
 def check_for_unknown_files(config):
     # files = os.listdir(config["general"]["thisrun_work_dir"])
+    work_dir = config["general"]["thisrun_work_dir"]
     all_files = glob.iglob(
-        config["general"]["thisrun_work_dir"] + "**/*", recursive=True
+        work_dir + "**/*", recursive=True
     )
 
     known_files = [
-        config["general"]["thisrun_work_dir"] + "/" + "hostfile_srun",
-        config["general"]["thisrun_work_dir"] + "/" + "namcouple",
-        config["general"]["thisrun_work_dir"] + "/" + "coupling.xml",
+        work_dir + "/" + "hostfile_srun",
+        work_dir + "/" + "namcouple",
+        work_dir + "/" + "coupling.xml",
     ]
+
+    # Framework-generated runtime artifacts that exist for every run
+    # regardless of which components are active: SLURM hostlists and the
+    # per-component prog_/script_ launcher wrappers written by
+    # esm_runscripts. Globbed against the work dir; non-matching patterns
+    # are no-ops.
+    framework_runtime_globs = [
+        "hostlist",
+        "prog_*.sh",
+        "script_*.sh",
+    ]
+    for pattern in framework_runtime_globs:
+        known_files += glob.glob(os.path.join(work_dir, pattern))
 
     for filetype in config["general"]["all_model_filetypes"]:
         for model in esm_parser.get_components(config, include=["model"]):
@@ -998,38 +1012,54 @@ def check_for_unknown_files(config):
                 known_files += list(config[model][filetype + "_sources"].values())
                 known_files += list(config[model][filetype + "_targets"].values())
 
-    known_files = [os.path.realpath(known_file) for known_file in known_files]
-    known_files = list(dict.fromkeys(known_files))
+    # Expand ``ignore_in_work`` glob patterns from each component config and
+    # treat the matched files as known. Without this, components like
+    # lpj_guess that intentionally leave large numbers of intermediate
+    # output files in ``work/`` see them all copied to ``unknown/`` at tidy
+    # time. Patterns are matched recursively relative to ``work_dir``.
+    for model in config["general"]["valid_model_names"] + ["general"]:
+        ignore_in_work = config[model].get("ignore_in_work", {})
+        if not isinstance(ignore_in_work, dict):
+            continue
+        for pattern in ignore_in_work.values():
+            if not isinstance(pattern, str):
+                continue
+            full_pattern = os.path.join(work_dir, pattern)
+            known_files += glob.glob(full_pattern, recursive=True)
+
+    # Sets, and one realpath per file below: with lists the membership test is
+    # linear, which makes the scan quadratic in the number of files in work.
+    known_files = {os.path.realpath(known_file) for known_file in known_files}
 
     if not "unknown_sources" in config["general"]:
         config["general"]["unknown_sources"] = {}
         config["general"]["unknown_targets"] = {}
         config["general"]["unknown_intermediate"] = {}
 
-    unknown_files = []
+    unknown_files = set()
     index = 0
+    real_work_dir = os.path.realpath(config["general"]["thisrun_work_dir"])
+    real_exp_unknown_dir = os.path.realpath(
+        config["general"]["experiment_unknown_dir"]
+    )
+    real_run_unknown_dir = os.path.realpath(config["general"]["thisrun_unknown_dir"])
 
     for thisfile in all_files:
-        if os.path.realpath(thisfile) in known_files + unknown_files:
+        real_file = os.path.realpath(thisfile)
+        if real_file in known_files or real_file in unknown_files:
             continue
-        config["general"]["unknown_sources"][index] = os.path.realpath(thisfile)
-        config["general"]["unknown_targets"][index] = os.path.realpath(
-            thisfile
-        ).replace(
-            os.path.realpath(config["general"]["thisrun_work_dir"]),
-            os.path.realpath(config["general"]["experiment_unknown_dir"]),
+        config["general"]["unknown_sources"][index] = real_file
+        config["general"]["unknown_targets"][index] = real_file.replace(
+            real_work_dir, real_exp_unknown_dir
         )
-        config["general"]["unknown_intermediate"][index] = os.path.realpath(
-            thisfile
-        ).replace(
-            os.path.realpath(config["general"]["thisrun_work_dir"]),
-            os.path.realpath(config["general"]["thisrun_unknown_dir"]),
+        config["general"]["unknown_intermediate"][index] = real_file.replace(
+            real_work_dir, real_run_unknown_dir
         )
 
-        unknown_files.append(os.path.realpath(thisfile))
+        unknown_files.add(real_file)
 
         index += 1
-        logger.warning("Unknown file in work: " + os.path.realpath(thisfile))
+        logger.warning(f"Unknown file in work: {real_file=}")
         helpers.print_datetime(config)
 
     return config

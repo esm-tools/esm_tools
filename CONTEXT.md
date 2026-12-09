@@ -102,6 +102,20 @@ Testing framework for compilation scripts and simulation runs. Reference data li
 - `system_components` defined at TOP LEVEL of `configs/defaults/general.yaml` → lands at `config["general"]["system_components"]`
 - `internal_keys = {"_blackdict"}` hardcoded — must NOT be in `system_components` (would break `filelists.py`)
 
+### YAML math and list loops
+- `$(( expr ))` is Python-`eval`ed in `do_math_in_entry` after `${...}` variables are resolved; list results are kept as lists. The block ends at the FIRST `))`, so write nested parentheses with spaces (`) ) ))`).
+- `"key_[[list-->X]]": "...X..."` expands to one entry per list element (`list_to_multikey`, runs last in `run_recursive_functions`). The list may be local or dotted (`general.foo`).
+- Only `prepare.finalize_config` runs these, after `_initialize_calendar`, so `start_date` / `end_date` (last day of the run) / `next_date` are available.
+- Filelist wildcard renames (`get_target_name_from_wildcard`) replace literal pieces between `*`; source and target need the same number of `*`.
+- `avoid_overwriting` date-stamps a target that already exists and symlinks the plain name to the newest one.
+
+### Setup vs component config loading
+- Setup model sections are `dict_merge`d onto the component YAMLs. Nested dicts merge key by key; scalars and lists are replaced.
+- Only components in `include_models` (→ `general.models`) get their YAML loaded and their section-level `further_reading` attached (`esm_parser.py` ~3440). A `further_reading` inside a non-included component's setup section is ignored.
+- Compile-only components (built through a coupling but not run in the job, e.g. PISM and debm in `awiesm3-develop-is`): use `general.choose_execution_mode: compile: add_include_models: [...]`. `execution_mode` is `run` by default (`sim_objects.py`) and `compile` in esm_master. Included models get cores, an MPMD launch line and file handling at run time.
+- esm_master: the component scan (`compile_info.py`) keeps only `relevant_entries` (e.g. `comp_command`). `main_flow` then builds a full `SimulationSetup` (`execution_mode: compile`) and overrides those entries from it (`update_relevant_entries_with_config`). Compile env vars come from `computer.add_export_vars` gated by `choose_general.execution_mode: compile`.
+- Multiple `add_` prefixes (`add_add_..._namelist_changes`) resolve the same as a single `add_` (the parser strips all of them), but they were used to dodge the YAML lint `check_changes_duplicates` (`esm_parser/yaml_to_dict.py`), which compares literal key names and runs on EVERY config file esm_master scans (one bad setup file breaks all `esm_master` calls and all esm_tests). Its rules per file: a general `add_X` (outside `choose_`) cannot coexist with `add_X` inside `choose_` blocks; a general `X_changes` cannot coexist with plain `X_changes` inside `choose_` (use `add_X_changes` there). Valid pattern: general `namelist_changes` + `add_namelist_changes` in each `choose_`. Test YAML edits with `esm_master comp-<setup>-<version> -c`, not only parser unit calls.
+
 ### Config directory parameter
 - `esm_configs_dir` in `general` section points at `esm_tools.get_config_filepath()` (set in `esm_parser/esm_parser.py:3155`)
 - Used in YAML configs as `${general.esm_configs_dir}/...` to reference scripts/files under the configs tree

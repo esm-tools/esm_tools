@@ -5,7 +5,8 @@ C_d=0.0025             ! Bottom drag, nondimensional
 A_ver= 1.e-4	       ! Vertical viscosity, m^2/s
 scale_area=5.8e9       ! Visc. and diffus. are for an element with scale_area
 SPP=.false.                 ! Salt Plume Parameterization
-! GM/Redi settings taken from AWI-ESM3 (namelists/fesom2/2.7/namelist.oce) for CORE3;
+! GM/Redi settings taken from AWI-ESM3 (namelists/fesom2/2.7/namelist.oce) for CORE3
+! (AWI setup not final yet, values may change);
 ! the v2.0 (CORE2) settings were K_GM_max=3000, K_GM_bvref=2, K_GM_rampmax/min=40/30 km,
 ! K_GM_resscalorder=1, scaling_Ferreira=T, scaling_FESOM14=T (GM ramp switched GM off on 17% of CORE3)
 ! --- Gent-McWilliams (GM) Eddy Parameterization ---

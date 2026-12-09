@@ -36,7 +36,7 @@ AB_order      = 2
 /
 
 &tracer_phys
-use_momix     = .true.     ! switch on/off  !Monin-Obukhov -> TB04 mixing
+use_momix     = .false.    ! switch on/off  !Monin-Obukhov -> TB04 mixing  ! AWI-ESM3 CORE3 value (AWI setup not final yet, may change); v2.0/CORE2: .true.
 momix_lat     = -50.0      ! latitidinal treshhold for TB04, =90 --> global
 momix_kv      = 0.01       ! PP/KPP, mixing coefficient within MO length
 use_instabmix = .true.     ! enhance convection in case of instable stratification
@@ -48,10 +48,10 @@ diff_sh_limit=5.0e-3       ! for KPP, max diff due to shear instability
 Kv0_const=.true.
 double_diffusion=.false.   ! for KPP,dd switch
 K_ver=1.0e-5
-K_hor=3000.
+K_hor=0.  ! AWI-ESM3 CORE3 value (AWI setup not final yet, may change); v2.0/CORE2: 3000.
 surf_relax_T=0.0
 surf_relax_S=0.0   ! 50m/300days 6.43e-07! m/s 10./(180.*86400.)
-balance_salt_water =.false. ! balance virtual-salt or freshwater flux or not
+balance_salt_water =.true. ! balance virtual-salt or freshwater flux or not  ! AWI-ESM3 CORE3 value (AWI setup not final yet, may change); v2.0/CORE2: .false.
 clim_relax=0.0	           ! 1/s, geometrical information has to be supplied
 ref_sss_local=.true.
 ref_sss=34.

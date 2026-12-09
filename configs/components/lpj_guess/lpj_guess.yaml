@@ -43,6 +43,11 @@ lpj_guess:
     resolution: TL255 #if it's not set i dosen't work!
     TM5: 0
 
+    # Opt-in: physically convert the parent restart to fixed_LU once, on Jan 1.
+    # Rendered only for run_number=1; subsequent legs keep normal strict checks.
+    # Requires an LPJ-GUESS binary supporting this option (not stock 4.1.19).
+    one_time_LU_transfer: false
+
     # Select the grid product explicitly, independently of resolution.
     # "legacy" uses L<nnn> with land=1/ocean=0; "coupled_land" uses
     # <resolution>-land with land=0/ocean=1 and the atmosphere/FESOM-adapted

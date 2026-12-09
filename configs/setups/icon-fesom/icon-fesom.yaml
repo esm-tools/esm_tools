@@ -39,6 +39,9 @@ general:
         v2.0:
             couplings:
             - fesom-2.7.7-yac+icon-2025.10-public
+        v3.0:
+            couplings:
+            - fesom-2.8-main-yac+icon-2026.10-public
 
     prepcompute_recipe:
         - "compile_model"
@@ -65,6 +68,8 @@ fesom:
            model_dir: ${general.model_dir}/fesom-2.6
        v2.0:
            model_dir: ${general.model_dir}/fesom-2.7
+       v3.0:
+           model_dir: ${general.model_dir}/fesom-2.8
 
     file_movements:
       input:

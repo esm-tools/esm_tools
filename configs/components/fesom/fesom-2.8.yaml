@@ -35,6 +35,23 @@ fesom:
         branch: "main"
         repo_options: "--recurse-submodules"
         namelist_dir: "${model_dir}/config/"
+      # FESOM 2.8 (main branch) coupled to ICON through YAC (icon-fesom-v3.0).
+      # YAC is not built separately: the one bundled with ICON is used, so
+      # ICON has to be compiled first (the icon-fesom setup does that).
+      # LIBFYAMLROOT and NETLIBLAPACKROOT are exported per machine in
+      # configs/setups/icon-fesom/icon-fesom.yaml
+      "2.8-main-yac":
+        branch: "main"
+        repo_options: "--recurse-submodules"
+        namelist_dir: "${esm_namelist_dir}/fesom2/2.8-main-yac/"
+        comp_command: 'FESOM_ROOT=$(pwd) ;
+            mkdir -p build; cd build;
+            export yac_DIR=$FESOM_ROOT/../icon/build/externals/yac ;
+            cmake .. -DCMAKE_INSTALL_PREFIX=../
+                  -DCMAKE_BUILD_TYPE=RelWithDebInfo
+                  -DUSE_YAC=ON
+                  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath,$LIBFYAMLROOT/lib -Wl,-rpath,$NETLIBLAPACKROOT/lib64";
+            make install -j `nproc --all`'
       # Same source as 2.8.0, built against XIOS. FESOM then routes its output
       # through XIOS instead of its own writer. Install XIOS first, from the
       # same directory, so that it lands in the sibling ``xios`` that the
@@ -99,6 +116,11 @@ fesom:
             climate_data_dir: "${pool_dir}/FESOM2/hydrography/"
             forcing_data_dir: "${pool_dir}/FESOM2/forcing/"
             mesh_base_dir: "${pool_dir}/FESOM2/meshes/"
+        nesh:
+            pool_dir: "${computer.pool_directories.pool}/ICON-FESOM/"
+            climate_data_dir: "${pool_dir}/FESOM2/INITIAL/phc3.0/"
+            forcing_data_dir: "${pool_dir}/FESOM2/FORCING/" # not available on nesh yet
+            mesh_base_dir: "${pool_dir}/FESOM2/MESHES_FESOM2.1/"
 
     setup_dir: "${model_dir}"
     bin_dir: "${setup_dir}/bin"

@@ -40,7 +40,10 @@ icon:
             # TODO: update once I know the branch from Sveta
             branch: release-2025.04-public
          2025.10-public:
-            branch: release-${icon.version} 
+            branch: release-${icon.version}
+         2026.10-public:
+            # release tag (git clone --branch accepts tags)
+            branch: icon-${icon.version}
 
 
       # default settings 

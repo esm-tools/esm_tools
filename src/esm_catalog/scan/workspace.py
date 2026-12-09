@@ -24,9 +24,12 @@ This is CLI bookkeeping, not published STAC — ``push`` skips it.
 
 from __future__ import annotations
 
+import fcntl
 import json
-from typing import Optional
+from contextlib import contextmanager
+from typing import Iterator, Optional
 
+from loguru import logger
 from pydantic import BaseModel
 from upath import UPath
 
@@ -69,6 +72,33 @@ class WorkspaceState(BaseModel):
 def catalog_dir(exp_root: UPath) -> UPath:
     """The catalog directory for *exp_root* (``<exp_root>/catalog``)."""
     return exp_root / CATALOG_DIRNAME
+
+
+@contextmanager
+def catalog_lock(catalog: UPath) -> Iterator[None]:
+    """Hold ``<catalog>/.lock`` so that only one scan writes *catalog* at a time.
+
+    A second scan of the same catalog waits until the first one is done.
+    Remote catalogs (e.g. ``s3://``) are not locked, and neither is a catalog
+    that cannot be created (e.g. a wrong ``--exp-root``): the scan then
+    reports the problem itself.
+    """
+    lockable = getattr(catalog, "protocol", "") in ("", "file")
+    if lockable:
+        try:
+            catalog.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            lockable = False
+    if not lockable:
+        yield
+        return
+    with open(catalog / ".lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.info(f"Another scan is writing {catalog}; waiting for it to finish.")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def state_path(catalog: UPath) -> UPath:

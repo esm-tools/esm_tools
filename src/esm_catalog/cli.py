@@ -483,8 +483,11 @@ def scan(
         scan_experiment,
     )
     from esm_catalog.scan.sourcing import SourcingError
+    from esm_catalog.scan.workspace import catalog_dir as default_catalog_dir
+    from esm_catalog.scan.workspace import catalog_lock
 
     level = _configure_logging(verbose)
+    catalog = UPath(catalog_dir) if catalog_dir else default_catalog_dir(UPath(exp_root))
 
     # ESM_CATALOG_PROFILE=/path/to/out.prof: cProfile the whole scan (dask
     # dispatch + the single-threaded item-building/writing phase), dumped for
@@ -493,13 +496,13 @@ def scan(
     profile_path = os.environ.get("ESM_CATALOG_PROFILE")
 
     def _run_scan():
-        with _scan_progress(show_progress) as on_progress:
+        with catalog_lock(catalog), _scan_progress(show_progress) as on_progress:
             kwargs = {}
             if revalidate_every is not None:
                 kwargs["revalidate_every"] = revalidate_every
             return scan_experiment(
                 UPath(exp_root),
-                catalog=UPath(catalog_dir) if catalog_dir else None,
+                catalog=catalog,
                 distributed=distributed,
                 scheduler=scheduler,
                 jobs=jobs,

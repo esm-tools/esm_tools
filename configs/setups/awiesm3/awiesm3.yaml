@@ -212,7 +212,7 @@ oifs:
             config_in_work:
                 "fort.4": "fort.4"
             wam: true
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMCT0:
                         LXIOS: true
@@ -225,21 +225,21 @@ oifs:
     choose_general.version:
         # NAMMCC: coupled-slab mode, pairs with the develop* FESOM build.
         develop:
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMMCC:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
         develop-cc:
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMMCC:
                         LNEMOLIMTEMP: ".false."
                         LNEMOLIMTHK: ".true."
                         LNEMOSICOUP: ".false."
         develop-is:
-            add_add_namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMMCC:
                         LNEMOLIMTEMP: ".false."
@@ -269,7 +269,7 @@ oifs:
     resolution: TCO95
     levels: L91
 
-    add_namelist_changes:
+    namelist_changes:
         fort.4:
             NAMECECFG:
                 ECE_CPL_NEMO_LIM: .false.
@@ -351,7 +351,7 @@ oifs:
 
     choose_general.with_co2_tracer:
         true:
-            namelist_changes:
+            add_namelist_changes:
                 fort.4:
                     NAMGFL:
                         NGHG: 1
@@ -430,7 +430,7 @@ fesom:
             add_config_in_work:
                 recom:     "namelist.recom"
             recom_input_path: '/work/ab0246/a270092/input/fesom2/recom/'
-            add_add_namelist_changes:
+            add_namelist_changes:
                 namelist.recom:
                     nam_rsbc:
                         nm_fe_data_file: '${recom_input_path}/${resolution}/DustClimMonthlyAlbani.nc'

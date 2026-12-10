@@ -570,6 +570,7 @@ xios:
             choose_fesom.cmip7_cmor_output:
                 true:
                     fesom_xios_xml_dir: "${general.esm_namelist_dir}/fesom2/xios_xml_cmip7"
+                "*": {}
             choose_fesom.with_xios:
                 true:
                     add_config_files:
@@ -594,6 +595,7 @@ xios:
                         grid_def_fesom:   grid_def_fesom.xml
                         field_def_fesom:  field_def_fesom.xml
                         file_def_fesom:   file_def_fesom.xml
+                "*": {}
 
     config_sources:
             domain_def: ${xml_dir}/domain_def.xml

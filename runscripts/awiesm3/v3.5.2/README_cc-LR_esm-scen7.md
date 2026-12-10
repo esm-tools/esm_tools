@@ -6,7 +6,7 @@ These are the CMIP7 ScenarioMIP experiments H (high) and VL (very low), run emis
 |------------------|--------------------------------------------------------------------------------------------|
 | emissions reader | CEDS, then IIASA-IAMC-`h`/`vl` CO2 emissions, surface and aircraft                          |
 | OpenIFS          | `SCENARIONAME` `h`/`vl`: non-CO2 GHG, ozone, MACv2-SP and solar of the scenario; radiation sees the CO2 tracer |
-| LPJ-GUESS        | LUH3 land use and FZJ N deposition of the scenario (TCO95, TCO319)                         |
+| LPJ-GUESS        | LUH3 land use, FZJ N deposition and PIK population density (fire) of the scenario (TCO95, TCO319) |
 | FESOM            | CFC-12 and SF6 from the transient tracer table continued with the scenario (see below)     |
 
 ## Before the first submission
@@ -33,7 +33,13 @@ These are the CMIP7 ScenarioMIP experiments H (high) and VL (very low), run emis
 
 2. The first leg seeds icebergs at the rate of esm-hist's last budget (2020-2021). It reads it directly from `<esm-hist>/couple/icb_ledger.json` (`fesom.icb_init_rate_file`), so no file has to be prepared.
 
-3. The runscripts install the esm_tools branch `feat/awiesm3-v3.5.2-cc-esm-scen7-h-vl`, so push it first, or set `install_esm_tools_branch` to a tag of it.
+3. The fire population density for the scenario, `annual_population_density_{h,vl}.nc` (1850-2021 as historical, then PIK-`<s>`-1-0-0 to 2100), has to be in `<pool>/lpj-guess/fire/TCO95/`. It was built on Levante; copy it to albedo:
+
+       scp levante:/work/ab0246/a270092/input/lpj-guess/fire/TCO95/annual_population_density_{h,vl}.nc /albedo/pool/lpj-guess/fire/TCO95/
+
+   The historical `annual_population_density.nc` ends in 2025, and LPJ-GUESS aborts past the end of the file.
+
+4. The runscripts install the esm_tools tag `AWI-ESM3-v3.5.2-CC-LR-CMIP7-esm-scen7`.
 
 Then submit:
 

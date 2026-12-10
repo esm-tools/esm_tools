@@ -74,8 +74,8 @@ lpj_guess:
             fixed_ndep: 1850
             fixed_LU: 1850
             onepcCO2: true
-        # CMIP7 ScenarioMIP, 2022-2100: LUH3 and N deposition of the scenario (TCO95 and
-        # TCO319 in the albedo pool). LPJ-GUESS takes the first year of the ndep file from
+        # CMIP7 ScenarioMIP, 2022-2100: LUH3, N deposition and population density of the
+        # scenario (TCO95 and TCO319). LPJ-GUESS takes the first year of the ndep file from
         # its time axis. The transition 2021->2022 is not in the scenario file, so the
         # first year of a run branched from historical at 2022 has no land-use transition.
         "h":
@@ -87,6 +87,8 @@ lpj_guess:
             luh3_transitions_years: "2022-2099"
             ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-h-1-0_gn_202201-210012_"
             ndep_file_suffix: ""
+            # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-h-1-0-0
+            popdens_file: annual_population_density_h.nc
         "vl":
             fixed_CO2: -1
             fixed_ndep: -1
@@ -96,3 +98,5 @@ lpj_guess:
             luh3_transitions_years: "2022-2099"
             ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-vl-1-0_gn_202201-210012_"
             ndep_file_suffix: ""
+            # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-vl-1-0-0
+            popdens_file: annual_population_density_vl.nc

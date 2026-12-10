@@ -405,8 +405,12 @@ lpj_guess:
 
 
     # SIMFIRE/BLAZE fire input directory
-    # Files: simfire_monthly_ba.nc (12 months), annual_population_density.nc (1850-2025)
+    # Files: simfire_monthly_ba.nc (12 months) and the population density popdens_file:
+    # annual_population_density.nc (1850-2025); the ScenarioMIP scenarios read
+    # annual_population_density_<scenario>.nc (1850-2100, lpj_guess.cmip.yaml). Past the
+    # end of the file the reader aborts, it does not hold the last year.
     fire_input_dir: ${input_dir}/fire/${resolution}/
+    popdens_file: annual_population_density.nc
 
     # N deposition forcing files - link from input to work/ndep with renamed filenames
     forcing_files:
@@ -426,7 +430,7 @@ lpj_guess:
         wetnoy: ${ndep_input_dir}/wetnoy_${ndep_file_prefix}${resolution}${ndep_file_suffix}.nc
         peat: ${peat_map}
         simfire_ba: ${fire_input_dir}/simfire_monthly_ba.nc
-        simfire_popdens: ${fire_input_dir}/annual_population_density.nc
+        simfire_popdens: ${fire_input_dir}/${popdens_file}
         "soil_layer_type_[[proc_list-->PROC_NUM]]": ${slt_dir}/slt_${resolution}.nc
         "drynhx_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/drynhx_${ndep_file_prefix}${resolution}${ndep_file_suffix}.nc
         "drynoy_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/drynoy_${ndep_file_prefix}${resolution}${ndep_file_suffix}.nc

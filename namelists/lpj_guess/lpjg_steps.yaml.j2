@@ -27,6 +27,10 @@ onepcCO2: {{lpj_guess.onepcCO2 | default(false) | lower}}
 fixed_CO2: {{lpj_guess.fixed_CO2 | default(-1)}}
 fixed_ndep: {{lpj_guess.fixed_ndep | default(-1)}}
 fixed_LU: {{lpj_guess.fixed_landuse_year | default(lpj_guess.fixed_LU) | default(-1)}}
+{% if lpj_guess.one_time_LU_transfer | default(false) %}
+# Only the branch's first leg may convert the parent restart's land use.
+one_time_LU_transfer: {{ (general.run_number | int == 1) | lower }}
+{% endif %}
 
 # CO2 forcing filename (read by patched readco2_cmip in eceframework.cpp;
 # the .ins file is not parsed before CO2 is read in the coupled path).

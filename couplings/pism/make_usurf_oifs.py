@@ -84,13 +84,12 @@ def oifs_grid(icmgg_path):
     raise SystemExit(f"make_usurf_oifs: no reduced Gaussian message in {icmgg_path}")
 
 
-def main():
-    if len(sys.argv) < 4:
-        raise SystemExit(__doc__)
-    geom_path, icmgg_path, out_path = sys.argv[1:4]
+def read_pism_surface(geom_path):
+    """PISM's surface elevation and grid axes from an ice-geometry file.
 
-    from pyproj import Transformer
-
+    Returns (usurf, x, y, how) with usurf on PISM's (y, x) grid as written.
+    Shared with make_sso_oifs.py, which needs the same surface on the same grid.
+    """
     ds = nc.Dataset(geom_path)
 
     def last(name):
@@ -122,15 +121,32 @@ def main():
     x = np.array(ds["x"][:])
     y = np.array(ds["y"][:])
     ds.close()
-    print(f"make_usurf_oifs: surface elevation from {how}")
+    return usurf, x, y, how
 
-    # PISM writes y in the opposite sense to EPSG:3031. Taking the axes as
-    # written puts East and West Antarctica on each other's longitudes: it
-    # scores 1100 m RMS against OIFS's own orography where flipping y scores
-    # 285 m. Nothing else in the coupling does this flip, so it has to be here.
+
+def pism_lonlat(x, y):
+    """Longitude and latitude of every PISM grid point, on PISM's (y, x) grid.
+
+    PISM writes y in the opposite sense to EPSG:3031. Taking the axes as
+    written puts East and West Antarctica on each other's longitudes: it
+    scores 1100 m RMS against OIFS's own orography where flipping y scores
+    285 m. Every user of the PISM grid has to go through this flip.
+    """
+    from pyproj import Transformer
+
     X, Y = np.meshgrid(x, -y)
-    lon_p, lat_p = Transformer.from_crs(
+    return Transformer.from_crs(
         PISM_CRS, LONLAT_CRS, always_xy=True).transform(X, Y)
+
+
+def main():
+    if len(sys.argv) < 4:
+        raise SystemExit(__doc__)
+    geom_path, icmgg_path, out_path = sys.argv[1:4]
+
+    usurf, x, y, how = read_pism_surface(geom_path)
+    print(f"make_usurf_oifs: surface elevation from {how}")
+    lon_p, lat_p = pism_lonlat(x, y)
 
     pl, row_lat, row_start, n_oifs = oifs_grid(icmgg_path)
 

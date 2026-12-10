@@ -87,6 +87,9 @@ oifs:
                 "historical":
                     add_namelist_changes:
                         fort.4:
+                            # only read from 2023; at the end of 2022 ozone looks ahead into 2023
+                            NAMECECMIP:
+                                SCENARIONAME: "h"
                             NAERAD:
                                 LCMIP_STRATAER_CMIP7: True
                                 LCMIP_STRATAER_BCKGD: False

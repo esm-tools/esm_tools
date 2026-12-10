@@ -11,6 +11,7 @@
     <field id="MLD1"   long_name="mixed layer depth (Large 1997)"             unit="m"/>
     <field id="MLD2"   long_name="mixed layer depth (Levitus)"                unit="m"/>
     <field id="MLD3"   long_name="mixed layer depth (Griffies)"               unit="m"/>
+    <field id="MLD4"   long_name="mixed layer depth (0.03 kg m-3, referenced to 10 m)"  unit="m"/>
     <field id="fw"     long_name="freshwater flux"                            unit="m s-1"/>
     <field id="fh"     long_name="surface heat flux"                          unit="W m-2"/>
     <!-- Iceberg fluxes, as in xios_xml/field_def_fesom.xml: FESOM sends them only with
@@ -29,6 +30,26 @@
     <field id="thdgrarea"        long_name="thermo growth rate ice area"              unit="s-1"   detect_missing_value="true"/>
     <field id="dyngrice"         long_name="dynamic growth rate ice"                  unit="m s-1" detect_missing_value="true"/>
     <field id="dyngrarea"        long_name="dynamic growth rate ice area"             unit="s-1"   detect_missing_value="true"/>
+    <!-- Sea-ice and snow mass budget and concentration tendencies, grid-cell means. -->
+    <field id="sidm_dyn"         long_name="sea-ice mass tendency due to advection"                                unit="kg m-2 s-1"/>
+    <field id="sidm_cut"         long_name="sea-ice mass tendency due to the cut-off after advection"              unit="kg m-2 s-1"/>
+    <field id="sidm_gwat"        long_name="sea-ice mass tendency due to frazil growth in open water"              unit="kg m-2 s-1"/>
+    <field id="sidm_gbot"        long_name="sea-ice mass tendency due to congelation growth at the ice base"       unit="kg m-2 s-1"/>
+    <field id="sidm_mtop"        long_name="sea-ice mass tendency due to surface melt"                             unit="kg m-2 s-1"/>
+    <field id="sidm_mbot"        long_name="sea-ice mass tendency due to basal melt"                               unit="kg m-2 s-1"/>
+    <field id="sidm_subl"        long_name="sea-ice mass tendency due to sublimation"                              unit="kg m-2 s-1"/>
+    <field id="sidm_si"          long_name="sea-ice mass tendency due to snow-ice formation"                       unit="kg m-2 s-1"/>
+    <field id="sidm_th"          long_name="sea-ice mass tendency due to thermodynamics"                           unit="kg m-2 s-1"/>
+    <field id="sisn_dyn"         long_name="snow mass tendency due to advection"                                   unit="kg m-2 s-1"/>
+    <field id="sisn_cut"         long_name="snow mass tendency due to the cut-off after advection"                 unit="kg m-2 s-1"/>
+    <field id="sisn_snf"         long_name="snow mass tendency due to snowfall onto sea ice"                       unit="kg m-2 s-1"/>
+    <field id="sisn_sbl"         long_name="snow mass tendency due to sublimation"                                 unit="kg m-2 s-1"/>
+    <field id="sisn_mlt"         long_name="snow mass tendency due to melt"                                        unit="kg m-2 s-1"/>
+    <field id="sisn_si"          long_name="snow mass tendency due to snow-to-ice conversion"                      unit="kg m-2 s-1"/>
+    <field id="sisn_th"          long_name="snow mass tendency due to thermodynamics"                              unit="kg m-2 s-1"/>
+    <field id="sidc_dyn"         long_name="sea-ice concentration tendency due to advection"                       unit="s-1"/>
+    <field id="sidc_cut"         long_name="sea-ice concentration tendency due to the cut-off after advection"     unit="s-1"/>
+    <field id="sidc_th"          long_name="sea-ice concentration tendency due to thermodynamics"                  unit="s-1"/>
     <field id="atmice_x"         long_name="stress atmice x"                          unit="N m-2" detect_missing_value="true"/>
     <field id="atmice_y"         long_name="stress atmice y"                          unit="N m-2" detect_missing_value="true"/>
     <field id="iceoce_x"         long_name="stress iceoce x"                          unit="N m-2" detect_missing_value="true"/>

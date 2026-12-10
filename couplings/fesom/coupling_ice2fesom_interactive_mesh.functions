@@ -95,7 +95,7 @@ function ice2fesom {
     if [[ "x${CHANGE_OCEAN:-0}" == "x1" ]]; then
         couple_timer "ice2fesom: build_submesh"
         build_submesh           || couple_fail "ice2fesom FAILED: build_submesh"
-        # Bergs go in here, after the submesh exists and before anything reads
+        # Icebergs go in here, after the submesh exists and before anything reads
         # the iceberg files. With ICB_PREP_BACKGROUND (general.icb_prep_background)
         # they are made in the background while the restart remap and the OASIS
         # weights are rebuilt: those need only latest_submesh and write nothing
@@ -1263,34 +1263,35 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
     elif [[ -f ${SPINUP_FILE_pism} ]]; then
         pism_discharge_file=${SPINUP_FILE_pism}
     fi
+    # latest_ex_file_pism is the time mean of the chunk. With
+    # ICB_CALVING_SEASON=discharge the generator draws the release days of the
+    # small icebergs from the discharge of every output record instead (monthly
+    # if the ice sheet runs with ex_interval monthly; yearly records give a
+    # flat season), and takes the time mean for the mass itself. In concurrent
+    # mode those records are the pism chain's tagged copy, written before the
+    # tagged ex-file waited for above; in serial mode the chunk file itself.
+    if [[ "${ICB_CALVING_SEASON:-none}" == "discharge" ]]; then
+        local pism_records=${pism_outdir}/latest_ex_file_pism.CHUNK.nc
+        if [[ -n "${CONCURRENT_EXFILE_TAG:-}" ]]; then
+            pism_records=${pism_outdir}/latest_discharge_pism${CONCURRENT_EXFILE_TAG}.nc
+        fi
+        if [[ -f ${pism_records} ]]; then
+            pism_discharge_file=${pism_records}
+        else
+            echo " *   note: no ${pism_records}, the icebergs' release season is flat"
+        fi
+    fi
     echo " *   PISM discharge file: ${pism_discharge_file}"
 
     # The fesom chain's own file name. The pism chain's couple_out writes
     # ${COUPLE_DIR}/latest_discharge.nc too (from the leg it just ran, times the
-    # chunk size, no cell bounds), and in concurrent mode it can do so while
-    # make_icebergs is still reading: on levante (antfill1, 2026-10-09) it replaced
-    # the file mid-read and make_icebergs died with "All arrays must be of the same
-    # length". Nothing reads the pism chain's copy.
+    # chunk size), and in concurrent mode it can do so while the iceberg
+    # generator is still reading: on levante (antfill1, 2026-10-09) it replaced
+    # the file mid-read and the generator died with "All arrays must be of the
+    # same length". Nothing reads the pism chain's copy.
     local icb_disch=${COUPLE_DIR}/latest_discharge_fesom.nc
-    cdo -s -timmean -selname,tendency_of_ice_amount_due_to_discharge \
+    cdo -s -selname,tendency_of_ice_amount_due_to_discharge \
             -setgrid,${COUPLE_DIR}/ice.griddes ${pism_discharge_file} ${icb_disch}
-
-    # Turn that discharge into the iceberg set for THIS leg's mesh. A subprocess
-    # under the ocp-tool python, like the weight regeneration: the generator
-    # needs pyfesom2, which does not import in the python esm_runscripts runs.
-    # icb_felem indexes the mesh, so the set is only valid for the mesh it was
-    # built on, which is why it is rebuilt here rather than staged from a pool.
-    # The generator reads lon_bnds/lat_bnds to place icebergs inside a discharge
-    # cell, and cdo cannot put them there: the PISM griddes carries centres only.
-    local bounds_py=${FUNCTION_PATH}/../pism/add_cell_bounds.py
-    # PYTHONPATH: add_cell_bounds imports ocp_tool for the projection, and the
-    # ocp-tool python does not have the package on its path by itself. The
-    # weight regeneration gets away without this by running from the repo root.
-    if ! PYTHONPATH="${OCP_TOOL_DIR}:${PYTHONPATH}" \
-            ${OCP_WEIGHTGEN_DRIVER_PY:-python} "${bounds_py}" \
-            "${icb_disch}" "${ICB_BASIN_FILE}" ; then
-        couple_fail "ice2fesom FAILED: add_cell_bounds"
-    fi
 
     # Re-seat the carried icebergs first. Their iceberg_elem is a global index on
     # the mesh that wrote the restart, and a mesh-change leg renumbers the
@@ -1304,7 +1305,8 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
     # wall-clock limit. It also discards the iceberg's velocity. The script instead
     # writes the element the iceberg is in on the new mesh and leaves the record
     # otherwise untouched.
-    # Must run before make_icebergs, which counts the carried icebergs.
+    # Must run before the generator, which counts the carried icebergs and reads
+    # their elements to see which are already full.
     local reseat_py=${FUNCTION_PATH}/reseat_iceberg_restart.py
     if [ -f "${reseat_py}" ] && [ -n "${ICB_RESTART_ISM:-}" ] \
             && [ -f "${ICB_RESTART_ISM}" ] && [ -d "${COUPLE_DIR}/latest_submesh" ]; then
@@ -1314,7 +1316,13 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
         fi
     fi
 
-    local icb_py=${FUNCTION_PATH}/make_icebergs.py
+    # Turn the discharge into the iceberg set for THIS leg's mesh, with the
+    # fesom_icb_pism generator under the ocp-tool python: that environment has
+    # pyfesom2 and the generator pinned in ocp-tool's environment.yaml, and -s
+    # keeps the user's ~/.local packages out of it. The python esm_runscripts
+    # runs is not used: pyfesom2 does not import there for every user. icb_felem
+    # indexes the mesh, so the set is only valid for the mesh it was built on,
+    # which is why it is rebuilt here rather than staged from a pool.
     if [ -z "${ICB_BASIN_FILE:-}" ]; then
         couple_fail "ice2fesom FAILED: fesom.basin_file unset, the iceberg generator needs the ice sheet drainage basins"
     fi
@@ -1330,19 +1338,30 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
     else
         echo " *   note: no latest_submesh, placing icebergs on ${MESH_DIR_fesom}"
     fi
-    if ! ${OCP_WEIGHTGEN_DRIVER_PY:-python} "${icb_py}" \
-            "${icb_disch}" \
-            "${icb_mesh}" \
-            "${COUPLE_DIR}" \
-            "${ICB_BASIN_FILE}" \
+    local icb_py=${OCP_WEIGHTGEN_DRIVER_PY:-python}
+    if ! ${icb_py} -s -m fesom_icb_pism.cli --help 2>/dev/null | grep -q -- "--leg-years"; then
+        couple_fail "ice2fesom FAILED: ${icb_py} has no fesom_icb_pism.cli with --leg-years; install the fesom_icb_pism version pinned in ocp-tool's environment.yaml into that environment"
+    fi
+    if [[ "${ICB_LEG_YEARS:-0}" -lt 1 ]]; then
+        couple_fail "ice2fesom FAILED: icebergs from the ice sheet need a FESOM leg of whole years (general.nyear, no nmonth or nday)"
+    fi
+    if ! ${icb_py} -s -m fesom_icb_pism.cli \
+            --disch "${icb_disch}" \
+            --basin "${ICB_BASIN_FILE}" \
+            --mesh-dir "${icb_mesh}" \
+            --out-dir "${COUPLE_DIR}" \
             --restart "${ICB_RESTART_ISM:-}" \
-            --seed "${CURRENT_YEAR_fesom:-0}" \
+            --year "${CURRENT_YEAR_fesom}" \
             --cavities "${ICB_USE_CAVITIES:-1}" \
-            --scaling "${ICB_SCALING:-1,1,1,1,1,1}" ; then
-        couple_fail "ice2fesom FAILED: make_icebergs"
+            --scaling "${ICB_SCALING:-1,1,1,1,1,1}" \
+            --draft "${ICB_DRAFT:-none}" \
+            --calving-season "${ICB_CALVING_SEASON:-none}" \
+            --seasonal-max-area "${ICB_SEASONAL_MAX_AREA:-10}" \
+            --leg-years "${ICB_LEG_YEARS}" \
+            --leapyear "${ICB_LEAPYEAR:-0}" ; then
+        couple_fail "ice2fesom FAILED: fesom_icb_pism iceberg generation"
     fi
 
-    use_icesheet_coupling=1
     echo "     ...done."
 }
 

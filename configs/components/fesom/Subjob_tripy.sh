@@ -136,6 +136,13 @@ function execute_tripyrun() {
     # Run the new created Tripy config
     echo "$(date):: Starting tripyrun"
     cd "$target_dir" || exit 1
+    # XIOS writes FESOM output with the blosc/zstd HDF5 filter; netCDF finds it through
+    # HDF5_PLUGIN_PATH, taken from the hdf5plugin package when the environment has it.
+    if hdf5_plugins=$(python -c 'import hdf5plugin; print(hdf5plugin.PLUGIN_PATH)' 2>/dev/null); then
+        export HDF5_PLUGIN_PATH="${hdf5_plugins}"
+    else
+        echo "$(date):: hdf5plugin not installed, blosc-compressed output will not be readable"
+    fi
     # Sanity check:
     echo "$(date):: $(which python)"
     echo "$(date):: $(python -VV)"

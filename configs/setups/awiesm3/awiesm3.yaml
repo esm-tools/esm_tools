@@ -144,9 +144,12 @@ general:
             add_include_models:
                 - ismm
 
-    # esm-piControl, esm-hist, esm-flat10, esm-flat10-zec, esm-flat10-cdr,
+    # piControl, esm-piControl, esm-hist, esm-flat10, esm-flat10-zec, esm-flat10-cdr,
     # esm-scen7-h, esm-scen7-vl (ScenarioMIP, 2022-2100 from esm-hist): forcing of all components
     cmip_experiment: ""
+    choose_general.cmip_experiment:
+        piControl:
+            with_co2_concdriven: true
 
     # CMIP7 CO2 emissions into the OpenIFS tracer via the emissions reader (-cc only).
     # Set in the runscript: it adds a model to the launch.
@@ -495,11 +498,12 @@ general:
             honor_final_date: true
 
         # ------------------------------------------------------------------
-        # v3.5.2: v3.5.1 on new tags (FESOM 2.8.4, OpenIFS 48r1v9, LPJ-GUESS 4.1.19, XIOS
-        # 2.5.6, runoff mapper 1.5; the ice-sheet variant adds dEBM2 1.0 and ismm 4.1.8-awi.2).
-        # FESOM is single precision in all three variants, -cc included (#1242),
+        # v3.5.2: v3.5.1 on new tags (FESOM 2.8.4_seaicebudget, OpenIFS 48r1v9, LPJ-GUESS
+        # 4.1.19, XIOS 2.5.6, runoff mapper 1.5; the ice-sheet variant adds dEBM2 1.0 and ismm
+        # 4.1.8-awi.2). FESOM is single precision in all three variants, -cc included (#1242),
         # and WAM writes through XIOS with the CMIP7 output (oifs section).
-        # Frozen: a later fix is v3.5.3, made from develop again.
+        # Frozen: a later fix is v3.5.3, made from develop again. The one exception is
+        # 2.8.4_seaicebudget, which is 2.8.4 plus output only.
         # ------------------------------------------------------------------
         v3.5.2:
             major_version: v3.5
@@ -620,7 +624,7 @@ oifs:
         "v3.4":
             with_xios: true
             build_type: 'release'
-            comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
+            comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
                 --openifs-only --without-double-precision --with-cplng2 --with-oifs-xios
                 --build-type=${build_type} --install;
                 git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS;
@@ -641,11 +645,10 @@ oifs:
         "v3.5":
             with_xios: true
             build_type: 'release'
-            comp_command: "./openifs-bundle create; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
+            comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
                 --openifs-only --without-double-precision --with-cplng2 --with-oifs-xios
                 --build-type=${build_type} --install;
-                git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS;
-                nohup chmod -R ${source_code_permissions} . >/dev/null 2>&1 & disown"
+                git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS"
             namelist_dir: ${general.esm_namelist_dir}/oifs/${version}/awicm3/v3.5
             wam: true
             add_add_namelist_changes:
@@ -1175,6 +1178,12 @@ oifs:
 
     # radiation sees the CO2 tracer; PI aerosol as esm-piControl
     choose_general.cmip_experiment:
+        piControl:
+            scenario: piControl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LCMIP_STRATAER_BCKGD: true
         esm-piControl:
             scenario: piControl
             add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
@@ -1405,7 +1414,7 @@ fesom:
                 "*":
                     icb_restart_ism: "${experiment_restart_in_dir}/iceberg.restart.ISM"
             add_workflow:
-                add_subjobs:
+                subjobs:
                     icb_seed:
                         batch_or_shell: shell
                         run_before: prepcompute
@@ -1421,6 +1430,9 @@ fesom:
 
     # CFC-12, SF6
     choose_general.cmip_experiment:
+        piControl:
+            with_transit_tracers: true
+            transit_anthro: false
         esm-piControl:
             with_transit_tracers: true
             transit_anthro: false
@@ -1968,16 +1980,18 @@ fesom:
             branch: "2.8.3"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
             meshpart_flag: "-DBUILD_MESHPARTITIONER=ON"
-        # v3.5.2: FESOM 2.8.4, single precision in all three variants: REcoM runs in
-        # real64 views on single-precision tracers (#1242).
+        # v3.5.2: FESOM 2.8.4_seaicebudget, single precision in all three variants: REcoM
+        # runs in real64 views on single-precision tracers (#1242).
         v3.5.2:
-            branch: "2.8.4"
+            branch: "2.8.4_seaicebudget"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
         v3.5.2-cc:
-            branch: "2.8.4"
+            branch: "2.8.4_seaicebudget"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
             choose_resolution:
                 DARS2: {add_namelist_changes: {namelist.ice: {ice_dyn: {whichevp: 2}}}}
             # With cmip7_cmor_output the REcoM CMIP7 diagnostics are on (the 200 dbar output
@@ -1987,13 +2001,27 @@ fesom:
                 True:
                     recom_cmip7_diags: true
         v3.5.2-is:
-            branch: "2.8.4"
+            branch: "2.8.4_seaicebudget"
             fesom_sp_flag: "-DUSE_SINGLE_PRECISION=ON"
+            cmip7_seaice_budget: true
             meshpart_flag: "-DBUILD_MESHPARTITIONER=ON"
 
     # PISM<->FESOM dynamic-mesh coupling (general.interactive_mesh). couple_in
     # (ice2fesom) builds the submesh + regenerates OASIS/ICMGG; couple_namcouple
     # retags the feom dim; couple_out (fesom2ice) returns cavity fluxes to PISM.
+    # Icebergs with the ice sheet (general.interactive_mesh) are made in couple_in by
+    # the fesom_icb_pism generator, run under the ocp-tool python (see ice2fesom).
+    # These are plain keys rather than part of the choose_ block below so that a
+    # runscript can override them. Without the ice sheet nothing reads them.
+    # icb_draft deep: an iceberg too deep for the water at its calving site goes to
+    # the nearest element deep enough; a grounded one never leaves and melts in place.
+    icb_draft: deep
+    # icb_calving_season discharge: release days of icebergs below
+    # icb_seasonal_max_area (10 km2) follow the discharge of their basin through the
+    # year, larger ones calve on any day. That needs PISM's extra output monthly
+    # (ex_interval: monthly in the pism runscript); with yearly output the season
+    # is flat. none: every iceberg calves in the first time step of the leg.
+    icb_calving_season: discharge
     choose_general.interactive_mesh:
         true:
             regen_oasis_weights: 1
@@ -2355,6 +2383,11 @@ lpj_guess:
 
     # land use and N deposition: 1850 or model year
     choose_general.cmip_experiment:
+        piControl:
+            scenario: piControl
+            fixed_CO2: 1850
+            fixed_ndep: 1850
+            fixed_LU: 1850
         esm-piControl:
             scenario: piControl
             fixed_ndep: 1850

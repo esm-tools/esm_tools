@@ -7,6 +7,8 @@ from loguru import logger
 
 from . import database_actions, helpers, logfiles
 
+# TODO(after-workflow-manager): git diff 3b44a704b~1 4b354be56 -- src/esm_runscripts/observe.py
+
 
 def run_job(config):
     helpers.evaluate(config, "observe", "observe_recipe")
@@ -60,7 +62,19 @@ def init_observe_logs(config):
 
 
 def wait_and_observe(config):
-    if config["general"]["submitted"]:
+    """Wait for the observed job to finish, then check it for errors.
+
+    Batch jobs (``submitted`` is True) are always waited for. Shell subjobs
+    (e.g. coupling subjobs without ``submit_to_batch_system``) run as a
+    background process of the generated ``.run`` script on the host of the
+    previous workflow step: usually the first node of the previous compute
+    job's allocation, or the login node when the experiment is started or
+    restarted by hand. For those ``submitted`` is False, so they are also
+    waited for while the observed PID (``launcher_pid``) is a live local
+    process. Otherwise the next job could start on half-written files.
+    """
+    have_live_local_job = job_is_still_running(config)
+    if config["general"]["submitted"] or have_live_local_job:
         thistime = 0
         error_check_list = assemble_error_list(config)
         while job_is_still_running(config):
@@ -72,6 +86,53 @@ def wait_and_observe(config):
         thistime = thistime + 100000000
         config["general"]["next_test_time"] = thistime
         config = check_for_errors(config)
+    config = check_coupling_failure(config)
+    return config
+
+
+def check_coupling_failure(config):
+    """Stop the workflow when a coupling subjob failed.
+
+    A coupling function (ice2fesom, fesom2ice, ...) is backgrounded by the generated
+    .run script, and this observe job is NOT its parent -- so it can never see the
+    exit code. ``assemble_error_list`` additionally returns an EMPTY error list for
+    every non-compute job, so the log is not even scanned for keywords. A failing
+    coupling step therefore used to advance the workflow silently, and the next leg
+    would run on stale or half-written coupling files (observed: remap_oasis_restart
+    correctly refused to write a mis-sized OASIS restart, yet the compute leg started
+    anyway on an un-remapped restart).
+
+    The coupling functions drop a ``.coupling_failed`` sentinel in COUPLE_DIR via
+    ``couple_fail``. Honour it here and abort.
+    """
+    jobtype = config["general"].get("jobtype", "")
+    if not jobtype.startswith("observe_couple"):
+        return config
+    couple_dir = config["general"].get("experiment_couple_dir")
+    if not couple_dir:
+        return config
+    # concurrent mode namespaces the sentinel per chain; the bare name still
+    # trips every chain (fail-stop)
+    sentinels = [os.path.join(couple_dir, ".coupling_failed")]
+    if config["general"].get("coupling_mode", "serial") == "concurrent":
+        sentinels.append(
+            os.path.join(
+                couple_dir, ".coupling_failed." + config["general"]["setup_name"]
+            )
+        )
+    for sentinel in sentinels:
+        if os.path.isfile(sentinel):
+            try:
+                with open(sentinel) as fid:
+                    reason = fid.read().strip()
+            except OSError:
+                reason = "(unreadable sentinel)"
+            os.remove(sentinel)
+            logger.error("=" * 78)
+            logger.error(f"COUPLING STEP FAILED: {reason}")
+            logger.error(f"({jobtype}) -- refusing to advance the workflow.")
+            logger.error("=" * 78)
+            sys.exit(1)
     return config
 
 
@@ -207,6 +268,9 @@ def check_for_errors(config):
 
 
 def job_is_still_running(config):
-    if psutil.pid_exists(config["general"]["launcher_pid"]):
-        return True
-    return False
+    # launcher_pid defaults to -666 when no PID is given; the cast guards
+    # against a missing or non-integer value reaching psutil.
+    try:
+        return psutil.pid_exists(int(config["general"]["launcher_pid"]))
+    except (TypeError, ValueError):
+        return False

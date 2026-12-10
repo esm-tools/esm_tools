@@ -44,12 +44,39 @@ lpj_guess:
             run_peatland: 1  # Disabled for now.
             firemodel: BLAZE
 
+            # CMIP7 scenario forcing files (override the historical defaults above)
+            choose_scenario:
+                "scen7-vl":
+                    co2_source_file: ${lpj_guess.input_dir}/cmip7_forcing/co2_input4MIPs_GHGConcentrations_ScenarioMIP_CR-vl-1-1-0_gm_2022-2100.nc
+                    co2_work_file: co2_input4MIPs_GHGConcentrations_ScenarioMIP_CR-vl-1-1-0_gm_2022-2100.nc
+                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/${lpj_guess.mygrid}/multiple-transitions_input4MIPs_landState_ScenarioMIP_UofMD-landState-vl-3-1-1_gn_2022-2099_${lpj_guess.mygrid}.nc"
+                    file_luh3_states: "${lpj_guess.input_dir}/land_use/${lpj_guess.mygrid}/multiple-states_input4MIPs_landState_ScenarioMIP_UofMD-landState-vl-3-1-1_gn_2022-2100_${lpj_guess.mygrid}.nc"
+                    file_luh3_management: "${lpj_guess.input_dir}/land_use/${lpj_guess.mygrid}/multiple-management_input4MIPs_landState_ScenarioMIP_UofMD-landState-vl-3-1-1_gn_2022-2100_${lpj_guess.mygrid}.nc"
+                    ndep_file_suffix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-vl-1-0_gn_202201-210012_${lpj_guess.resolution}"
+                    popdens_file: annual_population_density_vl.nc
+                "scen7-h":
+                    co2_source_file: ${lpj_guess.input_dir}/cmip7_forcing/co2_input4MIPs_GHGConcentrations_ScenarioMIP_CR-h-1-1-0_gm_2022-2100.nc
+                    co2_work_file: co2_input4MIPs_GHGConcentrations_ScenarioMIP_CR-h-1-1-0_gm_2022-2100.nc
+                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/${lpj_guess.mygrid}/multiple-transitions_input4MIPs_landState_ScenarioMIP_UofMD-landState-h-3-1-1_gn_2022-2099_${lpj_guess.mygrid}.nc"
+                    file_luh3_states: "${lpj_guess.input_dir}/land_use/${lpj_guess.mygrid}/multiple-states_input4MIPs_landState_ScenarioMIP_UofMD-landState-h-3-1-1_gn_2022-2100_${lpj_guess.mygrid}.nc"
+                    file_luh3_management: "${lpj_guess.input_dir}/land_use/${lpj_guess.mygrid}/multiple-management_input4MIPs_landState_ScenarioMIP_UofMD-landState-h-3-1-1_gn_2022-2100_${lpj_guess.mygrid}.nc"
+                    ndep_file_suffix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-h-1-0_gn_202201-210012_${lpj_guess.resolution}"
+                    popdens_file: annual_population_density_h.nc
+
     choose_scenario:
         "piControl":
             fixed_CO2: 1850
             fixed_ndep: 1850
             fixed_LU: 1850
         "historical":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+        "scen7-vl":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+        "scen7-h":
             fixed_CO2: -1
             fixed_ndep: -1
             fixed_LU: -1

@@ -120,6 +120,9 @@ lpj_guess:
 
     # CMIP N deposition directory (empty string to disable, otherwise full path with trailing /)
     ndep_input_dir: ${input_dir}/ndep/${resolution}/
+    # Part of the N deposition file names after the variable name (<var>_<suffix>.nc);
+    # overridden per CMIP7 scenario in lpj_guess.cmip.yaml
+    ndep_file_suffix: "${resolution}_hist_d1"
 
     # Output mode: 
     # esm_tools_copy: slow but reliable, many files
@@ -287,6 +290,8 @@ lpj_guess:
     # SIMFIRE/BLAZE fire input directory
     # Files: simfire_monthly_ba.nc (12 months), annual_population_density.nc (1850-2025)
     fire_input_dir: ${input_dir}/fire/${resolution}/
+    # Population density source file in fire_input_dir; overridden per CMIP7 scenario in lpj_guess.cmip.yaml
+    popdens_file: annual_population_density.nc
 
     # N deposition forcing files - link from input to work/ndep with renamed filenames
     forcing_files:
@@ -300,18 +305,18 @@ lpj_guess:
         simfire_popdens: simfire_popdens
     forcing_sources:
         soil_layer_type: ${slt_dir}/slt_${resolution}.nc
-        drynhx: ${ndep_input_dir}/drynhx_${resolution}_hist_d1.nc
-        drynoy: ${ndep_input_dir}/drynoy_${resolution}_hist_d1.nc
-        wetnhx: ${ndep_input_dir}/wetnhx_${resolution}_hist_d1.nc
-        wetnoy: ${ndep_input_dir}/wetnoy_${resolution}_hist_d1.nc
+        drynhx: ${ndep_input_dir}/drynhx_${ndep_file_suffix}.nc
+        drynoy: ${ndep_input_dir}/drynoy_${ndep_file_suffix}.nc
+        wetnhx: ${ndep_input_dir}/wetnhx_${ndep_file_suffix}.nc
+        wetnoy: ${ndep_input_dir}/wetnoy_${ndep_file_suffix}.nc
         peat: ${input_dir}/peat/${resolution}_peat_frac.txt
         simfire_ba: ${fire_input_dir}/simfire_monthly_ba.nc
-        simfire_popdens: ${fire_input_dir}/annual_population_density.nc
+        simfire_popdens: ${fire_input_dir}/${popdens_file}
         "soil_layer_type_[[proc_list-->PROC_NUM]]": ${slt_dir}/slt_${resolution}.nc
-        "drynhx_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/drynhx_${resolution}_hist_d1.nc
-        "drynoy_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/drynoy_${resolution}_hist_d1.nc
-        "wetnhx_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/wetnhx_${resolution}_hist_d1.nc
-        "wetnoy_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/wetnoy_${resolution}_hist_d1.nc
+        "drynhx_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/drynhx_${ndep_file_suffix}.nc
+        "drynoy_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/drynoy_${ndep_file_suffix}.nc
+        "wetnhx_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/wetnhx_${ndep_file_suffix}.nc
+        "wetnoy_[[proc_list-->PROC_NUM]]": ${ndep_input_dir}/wetnoy_${ndep_file_suffix}.nc
     forcing_in_work:
         soil_layer_type: slt_${resolution}.nc
         drynhx: ndep/drynhx2.nc

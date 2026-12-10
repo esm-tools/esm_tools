@@ -18,6 +18,9 @@ computer:
             # depends on the ocean grid in case of ICON-FESOM
             jsbach_ic_dir: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx
             jsbach_forcing_dir: ${jsbach_ic_dir}
+            # the extpar file must match the JSBACH files (same land-sea mask), i.e. it
+            # also depends on the ocean grid (icon.yaml hard-codes the CORE2 file)
+            extpar_file: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
 
         nesh:
             compiler_mpi: intel2023_ompi416_spack
@@ -36,6 +39,9 @@ computer:
             # depends on the ocean grid in case of ICON-FESOM
             jsbach_ic_dir: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx
             jsbach_forcing_dir: ${jsbach_ic_dir}
+            # the extpar file must match the JSBACH files (same land-sea mask), i.e. it
+            # also depends on the ocean grid (icon.yaml hard-codes the CORE2 file)
+            extpar_file: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
                 
 general:
     model: icon-fesom 

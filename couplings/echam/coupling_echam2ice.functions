@@ -59,8 +59,22 @@ echam2ice() {
             elif [ -f ${rfile_2} ]; then
                 ln -sf ${rfile_2} ${RESTART_DIR_jsbach}/restart_${EXP_ID}_${STREAM}.nc
             else
-                echo " * no ${rfile_1} or ${rfile_2} found ..."
-                exit
+                echo " !!! echam2ice: no ${rfile_1} or ${rfile_2} found"
+                echo " S T O P  80"
+                exit 80
+            fi
+        done
+
+        # Link optional yasso restart when with_yasso is active so ice2echam
+        # can keep Yasso carbon pools consistent on glacier advance.
+        for STREAM in yasso
+        do
+            rfile_1=${RESTART_DIR_jsbach}/restart_${EXP_ID}_${STREAM}_${END_YEAR_echam}${END_MONTH_echam}${END_DAY_echam}.nc
+            rfile_2=${RESTART_DIR_jsbach}/restart_${EXP_ID}_${END_YEAR_echam}${END_MONTH_echam}${END_DAY_echam}_${STREAM}.nc
+            if [ -f ${rfile_1} ]; then
+                ln -sf ${rfile_1} ${RESTART_DIR_jsbach}/restart_${EXP_ID}_${STREAM}.nc
+            elif [ -f ${rfile_2} ]; then
+                ln -sf ${rfile_2} ${RESTART_DIR_jsbach}/restart_${EXP_ID}_${STREAM}.nc
             fi
         done
 
@@ -213,7 +227,7 @@ echam_ice_select_relevant_variables() {
             for file in ${echam6_file_list_for_ice}; do
                     filename=$(basename $file)
                     ${cdo} -s -f nc \
-                            -expr,"orog=geosp/9.81; aprt=aprl+aprc; temp2=temp2; tsurf=tsurf; swd=srads-sradsu; cc=aclcov; \
+                            -expr,"orog=geosp/9.80665; aprt=aprl+aprc; temp2=temp2; tsurf=tsurf; swd=srads-sradsu; cc=aclcov; \
                                    emiss=(trads-tradsu)/(5.6703744e-8*temp2^4); \
                                    tau=((srad0d<5)? 0.5 : ((srads-sradsu)/srad0d)); TOAswd=srad0d; q2m=q2m; 
                                    uv=(u10^2+v10^2)^(1/2)" \

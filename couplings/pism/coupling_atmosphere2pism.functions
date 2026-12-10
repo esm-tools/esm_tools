@@ -81,6 +81,7 @@ atmosphere2pism() {
     . ${FUNCTION_PATH}/../general/general_lists.functions
     . ${FUNCTION_PATH}/../general/general_helpers.functions
     . ${FUNCTION_PATH}/../general/coupling_general.functions
+    . ${FUNCTION_PATH}/../general/pism_helpers.functions
 
     which cdo
     echo -e "\t\t---> Preparing to couple generic atmosphere to specific ice sheet model PISM"
@@ -530,30 +531,50 @@ ic_atm2pism_regrid_dyn_downscale_split_names() {
 ##
 ## @pre
 ## Assumes that a variable `atmosphere_name_elevation` is present in the `atmosphere_file_for_ice.nc`
+## @fn ic_atm2pism_write_elev_hi()
+## Extract or derive PISM surface height into ${ICE_COUPLE_DIR}/elev_hi.nc.
+## Handles timeless bootstrap files (ntime == 0), single-step restarts, and
+## multi-step outputs without calling -seltimestep,-1 on a timeless file.
+ic_atm2pism_write_elev_hi() {
+        typeset _nt _sel_last _orog_expr
+        _nt=$(${cdo} -s ntime ${INPUT_FILE_pism} 2>/dev/null | tr -d '[:space:]')
+        _sel_last=""
+        if [ "${_nt:-0}" -gt 1 ]; then
+                _sel_last="-seltimestep,-1"
+        fi
+        rm -f ${ICE_COUPLE_DIR}/elev_hi.nc
+        if ${cdo} -L -s vardes ${INPUT_FILE_pism} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism | grep -qw usurf; then
+                echo "                -  extracting usurf from ${INPUT_FILE_pism} -> ${ICE_COUPLE_DIR}/elev_hi.nc"
+                ${cdo} -s ${_sel_last} -selvar,usurf ${INPUT_FILE_pism} \
+                        ${ICE_COUPLE_DIR}/elev_hi.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
+        else
+                _orog_expr=$(pism_surface_elevation_expr usurf)
+                echo "                -  deriving PISM surface height (${orog_surface_definition:-physical}): ${_orog_expr}"
+                if [ "x${orog_surface_definition:-physical}" == "xthk_plus_topg" ]; then
+                        ${cdo} -s ${_sel_last} -maxc,0 -expr,"${_orog_expr}" \
+                                -selvar,thk,topg ${INPUT_FILE_pism} \
+                                ${ICE_COUPLE_DIR}/elev_hi.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
+                else
+                        ${cdo} -s ${_sel_last} -expr,"${_orog_expr}" \
+                                -selvar,thk,topg ${INPUT_FILE_pism} \
+                                ${ICE_COUPLE_DIR}/elev_hi.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
+                fi
+        fi
+        if [ ! -s "${ICE_COUPLE_DIR}/elev_hi.nc" ]; then
+                echo " !!! could not derive ${ICE_COUPLE_DIR}/elev_hi.nc from ${INPUT_FILE_pism}"
+                echo " S T O P  5"
+                exit 5
+        fi
+}
+
 ic_atm2pism_regrid_dyn_downscale_generate_elevation_difference() {
         echo ""; echo "                *  calculating elevation difference"
         echo "*** INPUT_FILE_pism = ${INPUT_FILE_pism} ***"
-        if [ -z ${INPUT_FILE_pism} ]; then
+        if [ -z "${INPUT_FILE_pism}" ]; then
                 echo "Oh no, help. please don't use unusual operators like -z"
                 exit 5
         fi
-        #INPUT_FILE_NAME_BASE_pism=$(basename ${INPUT_FILE_pism:?Missing variable})
-        INPUT_FILE_NAME_BASE_pism=${INPUT_FILE_pism}
-        if ${cdo} -L -s vardes ${INPUT_FILE_pism} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism | grep -q usurf; then
-                echo ""; echo "                *  using INPUT_FILE_pism = ${INPUT_FILE_pism}"
-                elev_hi_file="${INPUT_FILE_NAME_BASE_pism%.*}"_usurf.nc
-                ${cdo} -s -selvar,usurf ${INPUT_FILE_pism} usurf.tmp.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
-                ${cdo} -s -seltimestep,-1 usurf.tmp.nc ${ICE_COUPLE_DIR}/elev_hi.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
-                #${cdo} -s -seltimestep,-1 -selvar,usurf ${INPUT_FILE_pism} ${ICE_COUPLE_DIR}/${elev_hi_file} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
-        else
-                elev_hi_file="${INPUT_FILE_NAME_BASE_pism%.*}"_thk_plus_topg.nc
-                ${cdo} -s -setrtoc,-10000,0,0 \
-			            -add \
-                        -selvar,thk ${INPUT_FILE_pism} \
-                        -selvar,topg ${INPUT_FILE_pism} \
-                        ${ICE_COUPLE_DIR}/${elev_hi_file} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
-	        ncrename -v thk,usurf ${ICE_COUPLE_DIR}/${elev_hi_file} ${ICE_COUPLE_DIR}/elev_hi.nc
-        fi
+        ic_atm2pism_write_elev_hi
         cp ${ICE_COUPLE_DIR}/elev_hi.nc ${ICE_COUPLE_DIR}/elev_hi_${CHUNK_START_DATE_pism}-${CHUNK_END_DATE_pism}.nc
         #mv $elev_hi_file ${ICE_COUPLE_DIR}/elev_hi.nc
         cp ${ICE_COUPLE_DIR}/atmosphere_file_for_ice_for_downscaling_${atmosphere_name_elevation}.nc ${ICE_COUPLE_DIR}/elev_lo.nc
@@ -707,29 +728,11 @@ ic_atm2pism_regrid_downscale_split_names() {
 ic_atm2pism_regrid_downscale_generate_elevation_difference() {
         echo ""; echo "                *  calculating elevation difference"
         echo "*** INPUT_FILE_pism = ${INPUT_FILE_pism} ***"
-        if [ -z ${INPUT_FILE_pism} ]; then
+        if [ -z "${INPUT_FILE_pism}" ]; then
                 echo "Oh no, help."
                 exit 5
         fi
-        #INPUT_FILE_NAME_BASE_pism=$(basename ${INPUT_FILE_pism:?Missing variable})
-        INPUT_FILE_NAME_BASE_pism=${INPUT_FILE_pism}
-        if ${cdo} -s vardes ${INPUT_FILE_pism} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism | grep -q usurf; then
-                elev_hi_file="${INPUT_FILE_NAME_BASE_pism%.*}"_usurf.nc
-                ${cdo} -s -seltimestep,-1 ${INPUT_FILE_pism} usurf.tmp.nc
-                ${cdo} -s -selvar,usurf usurf.tmp.nc ${ICE_COUPLE_DIR}/${elev_hi_file} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
-        else
-                #elev_hi_file="${INPUT_FILE_NAME_BASE_pism%.*}"_thk_plus_topg.nc
-                elev_hi_file=elev_hi.nc
-		        echo "UKK2: elev_hi=" ${elev_hi_file}
-                echo " * LA DEBUG: INPUT_FILE_pism = ${INPUT_FILE_pism}"
-                echo " * LA DEBUG: INPUT_FILE_NAME_BASE_pism = ${INPUT_FILE_NAME_BASE_pism%.*}"
-                ${cdo} -s \
-                        -setrtoc,-10000,0,0 \
-                        -add \
-                        -selvar,thk ${INPUT_FILE_pism} \
-                        -selvar,topg ${INPUT_FILE_pism} \
-                        ${ICE_COUPLE_DIR}/${elev_hi_file} 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
-        fi
+        ic_atm2pism_write_elev_hi
         cp ${ICE_COUPLE_DIR}/atmosphere_file_for_ice_for_downscaling_${atmosphere_name_elevation}.nc ${ICE_COUPLE_DIR}/elev_lo.nc
         ${cdo} -s sub ${ICE_COUPLE_DIR}/elev_hi.nc ${ICE_COUPLE_DIR}/elev_lo.nc ${ICE_COUPLE_DIR}/elev_hi_minus_lo.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
         cp ${ICE_COUPLE_DIR}/elev_lo.nc ${ICE_COUPLE_DIR}/elev_lo.nc_${CHUNK_START_YEAR_pism}
@@ -761,14 +764,14 @@ ic_atm2pism_regrid_downscale_generate_elevation_difference() {
 ##
 ## \f$ T_{2m} \f$ = 2m air temperature (K)
 ##
-## \f$ \Gamma \f$ = Lapse rate (K/1000m)
+## \f$ \Gamma \f$ = Lapse rate (K/m)
 ##
 ## \f$ z_{hi} \f$ = High resolution orography (m)
 ##
 ## \f$ z_{lo} \f$ = Low resolution orography (m)
 ##
 ## The lapse-rate correction may be defined via `DOWNSCALING_LAPSE_RATE`
-## (default value is -0.007) units of K/1000m.
+## (default value is -0.005) units of K/m.
 ##
 ## @note
 ## Downscaling of temperature can be explicitly turned **OFF** by setting `DOWNSCALE_TEMP` to a value not equal to 1.
@@ -790,7 +793,7 @@ ic_atm2pism_regrid_downscale_temperature() {
                 echo ""; echo "                *  downscaling temperature"
                 DOWNSCALING_LAPSE_RATE=${DOWNSCALING_LAPSE_RATE:-"-0.005"}
                 ic_atm2pism_check_lapse_rate
-                echo "                -  Lapse rate applied was Γ=${DOWNSCALING_LAPSE_RATE} (K/km)"
+                echo "                -  Lapse rate applied was Γ=${DOWNSCALING_LAPSE_RATE} (K/m)"
                 cp ${ICE_COUPLE_DIR}/atmosphere_file_for_ice_for_downscaling_${atmosphere_name_temperature}.nc ${ICE_COUPLE_DIR}/uta_temp_before.nc
                 ${cdo} -s -f nc \
                         -add ${ICE_COUPLE_DIR}/atmosphere_file_for_ice_for_downscaling_${atmosphere_name_temperature}.nc \
@@ -817,7 +820,7 @@ ic_atm2pism_regrid_downscale_temperature_below_firn() {
                 echo ""; echo "                *  downscaling temperature_below_firn"
                 DOWNSCALING_LAPSE_RATE=${DOWNSCALING_LAPSE_RATE:-"-0.005"} #old value = -0.007
                 ic_atm2pism_check_lapse_rate
-                echo "                -  Lapse rate applied was Γ=${DOWNSCALING_LAPSE_RATE} (K/km)"
+                echo "                -  Lapse rate applied was Γ=${DOWNSCALING_LAPSE_RATE} (K/m)"
                 ${cdo} -s -f nc \
                         -add ${ICE_COUPLE_DIR}/atmosphere_file_for_ice_for_downscaling_${atmosphere_name_temperature_below_firn}.nc \
                         -mulc,${DOWNSCALING_LAPSE_RATE} \
@@ -1752,7 +1755,7 @@ ic_atm2debm_ablation_debm_run_compile_binary() {
                     echo -e "\t\t * dEBM compilation was successful!"
                 else
                     echo -e "\t\t!!! F A T A L   E R R O R !!! dEBM not successful. Aborting"
-                    exit
+                    exit 1
                 fi
                 cp dEBMmain ${ICE_COUPLE_DIR}
                 cd $current_dir

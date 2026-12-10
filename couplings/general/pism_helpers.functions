@@ -215,3 +215,32 @@ ice_griddes_xy_size() {
                 $1 ~ /^[[:space:]]*ysize[[:space:]]*$/ && ny == "" {ny = $2 + 0}
                 END {if (nx != "" && ny != "") print nx, ny}' "$1"
 }
+
+## @fn pism_surface_elevation_expr()
+## Prints the cdo -expr that turns a PISM file (thk, topg) into the surface
+## height the atmosphere sees, named ${1:-${OROG_VARNAME_pism:-usurf}}.
+##
+##   physical (default) -- height of the actual surface above sea level:
+##       grounded ice and bare land:  topg + thk
+##       floating ice:                freeboard  thk * (1 - rho_ice/rho_seawater)
+##       open ocean:                  0
+##     which is max(topg + thk, freeboard) for sea level 0 (PISM's default).
+##   thk_plus_topg (legacy) -- topg + thk everywhere. Over open ocean that is
+##     the bed depth (down to several km below sea level) and over floating ice
+##     it is far too low, so every retreat onto a marine bed pushed ECHAM's
+##     orography below sea level.
+##
+## Shared by pism2atmosphere and atmosphere2pism so both directions agree on
+## the PISM surface height definition.
+## Densities: PISM defaults, overridable through RHO_ICE_pism/RHO_SEAWATER_pism.
+pism_surface_elevation_expr() {
+        typeset _var=${1:-${OROG_VARNAME_pism:-usurf}}
+        if [ "x${orog_surface_definition:-physical}" == "xthk_plus_topg" ]; then
+                echo "${_var}=thk+topg"
+        else
+                typeset _fb
+                _fb=$(awk -v ri=${RHO_ICE_pism:-910} -v rw=${RHO_SEAWATER_pism:-1028} \
+                        'BEGIN { printf "%.8f", 1 - ri/rw }')
+                echo "${_var}=((topg+thk) > (thk*${_fb})) ? (topg+thk) : (thk*${_fb})"
+        fi
+}

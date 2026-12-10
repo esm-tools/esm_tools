@@ -78,8 +78,8 @@ def test_race_pre_existing_snapshot_is_not_overwritten(tmp_path, git_repo):
     assert not (snapshot_dir / "source.f90").is_file()
 
 
-def test_repoints_model_dir_at_snapshot(tmp_path, git_repo):
-    """snapshot_model_sources() redirects config[model]['model_dir'] at the snapshot."""
+def test_snapshot_in_model_dir_snapshot_keeps_model_dir(tmp_path, git_repo):
+    """snapshot_model_sources() stores the snapshot apart, model_dir is untouched."""
     shared_dir = git_repo("shared_model_checkout")
     experiment_src_dir = tmp_path / "exp" / "src"
     config = _config(
@@ -90,12 +90,29 @@ def test_repoints_model_dir_at_snapshot(tmp_path, git_repo):
     config = prepcompute.snapshot_model_sources(config)
     expected_snapshot = experiment_src_dir / "echam-6.3"
 
-    assert Path(config["echam"]["model_dir"]) == expected_snapshot
+    assert Path(config["echam"]["model_dir_snapshot"]) == expected_snapshot
+    assert config["echam"]["model_dir"] == str(shared_dir)
     assert expected_snapshot.is_dir()
+
+
+def test_components_sharing_model_dir_share_snapshot(tmp_path, git_repo):
+    """jsbach with echam's model_dir reuses echam's snapshot, no second copy."""
+    shared_dir = git_repo("shared_model_checkout")
+    experiment_src_dir = tmp_path / "exp" / "src"
+    config = _config(
+        experiment_src_dir, shared_dir=shared_dir, models=["echam", "jsbach"]
+    )
+    config["echam"]["version"] = "6.3"
+    config["jsbach"] = {"version": "3.2", "model_dir": str(shared_dir)}
+
+    config = prepcompute.snapshot_model_sources(config)
+
+    assert config["jsbach"]["model_dir_snapshot"] == config["echam"]["model_dir_snapshot"]
+    assert [p.name for p in experiment_src_dir.iterdir()] == ["echam-6.3"]
 
 
 def test_models_without_version_are_skipped(tmp_path):
     """A model with no version string is left untouched, no snapshot attempted."""
     config = _config(tmp_path / "exp" / "src", model="xios", models=["xios"])
     result = prepcompute.snapshot_model_sources(config)
-    assert "model_dir" not in result["xios"]
+    assert "model_dir_snapshot" not in result["xios"]

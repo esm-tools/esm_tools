@@ -42,7 +42,7 @@ def vcs_fixture(tmp_path, git_repo):
             "esm_configs_dir": str(esm_configs_dir),
             "run_number": 1,
         },
-        "echam": {"model_dir": str(snapshot_dir)},
+        "echam": {"model_dir": "/shared/echam", "model_dir_snapshot": str(snapshot_dir)},
     }
     return VcsFixture(config, snapshot_dir, log_dir, run1_log_dir, run2_log_dir)
 
@@ -234,3 +234,23 @@ def test_no_binaries_always_run_git(vcs_fixture, count_git_calls):
     _run_segment(vcs_fixture.config, 2, vcs_fixture.run2_log_dir)
 
     assert count_git_calls.count(str(vcs_fixture.snapshot_dir)) == 2
+
+
+def test_without_snapshot_reads_model_dir(vcs_fixture):
+    """No snapshot (snapshot_model_src_dirs off): model_dir is read directly."""
+    config = dict(vcs_fixture.config)
+    config["echam"] = {"model_dir": str(vcs_fixture.snapshot_dir)}
+
+    config = prepare.add_vcs_info(config)
+
+    assert config["general"]["vcs_info"]["echam"]["path"] == str(vcs_fixture.snapshot_dir)
+
+
+def test_no_model_dir_is_reported(vcs_fixture):
+    """A component with no model_dir at all is reported, not a crash."""
+    config = dict(vcs_fixture.config)
+    config["echam"] = {}
+
+    config = prepare.add_vcs_info(config)
+
+    assert config["general"]["vcs_info"]["echam"] == "No model_dir defined for echam."

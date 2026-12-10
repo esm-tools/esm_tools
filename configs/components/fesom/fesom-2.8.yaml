@@ -50,7 +50,7 @@ fesom:
         comp_command: 'FESOM_ROOT=$(pwd) ;
             git apply --reverse --check $FESOM_PATCH_DIR/2.8-main-yac/0001-yac-mask-cavity-nodes.patch 2>/dev/null || git apply $FESOM_PATCH_DIR/2.8-main-yac/0001-yac-mask-cavity-nodes.patch ;
             mkdir -p build; cd build;
-            export yac_DIR=$FESOM_ROOT/../icon/build/externals/yac ;
+            export yac_DIR=${icon.model_dir}/build/externals/yac ;
             cmake .. -DCMAKE_INSTALL_PREFIX=../
                   -DCMAKE_BUILD_TYPE=RelWithDebInfo
                   -DUSE_YAC=ON

@@ -32,7 +32,117 @@ icon:
    #- hdmodel
    #
    scenario: 'PI-CTRL'
-   monitoring: False 
+   # CMIP7 ScenarioMIP used to continue the historical forcing in 'cmip7hist'
+   # (ozone from 2023, MACv2-SP simple plumes from 2024): vl, m, hl or h
+   cmip7_scenario: m
+   # directory of the CMIP7 ScenarioMIP ozone files bc_ozone_cmip7_scenario_<scen>-1-0_<year>.nc
+   # (ozone_hist from 2023); the ICON-XPP pool has them for grid 0030 only, for 0012 see
+   # runscripts/icon/icon-2025.10-amip-r2b4-nesh_1979-2024.yaml (0012_geomar)
+   ozone_scenario_dir: ${input_dir}/${grid_id}/ozone/CMIP7/ScenarioMIP/${cmip7_scenario}/${cmip7_scenario}-1-0
+   # amip: True runs ICON standalone with prescribed SST/sea ice (AMIP),
+   # settings follow Trang's ICON-XPP CAP7 AMIP setup, see choose_amip below.
+   # Combine with scenario: 'cmip7hist' for transient forcing.
+   amip: False
+   # SST and sea ice used if amip: True (daily files, sstice_mode = 6), selected
+   # with sstice (choose_sstice). To add a dataset: process it to daily files
+   # {SST,SeaIce}_<name>_daily_<grid_id>_<resolution>_<grid_label>.nc (see the
+   # ceresmip repository, src/sst_seaice/) and add an entry with sstice_dir and
+   # sstice_name below. Do not run past the end date of the dataset.
+   #   hadisst1p1:   CMIP7 CFMIP ImperialCollege-AMIP-HadISST1p1-1-0 (HadISST1.1),
+   #                 1949-01 .. 2024-12, mid-month boundary conditions computed by
+   #                 GEOMAR from the monthly means with the PCMDI (Taylor et al.,
+   #                 2000) algorithm, see r0002/README.md
+   #   hadisst1p1-origbcs: as hadisst1p1, but with the tosbcs/siconcbcs of the
+   #                 original dataset (sea ice not mean-preserving, ~16% too much
+   #                 summer sea ice in ICON)
+   #   hadisst2p4:   HadISST 2.4.0.0 SST (ensemble member 001) + HadISST 2.2.1.0
+   #                 sea ice (Met Office), CERESMIP choice for the first runs,
+   #                 1949-01 .. 2021-12 (do not run past 2021-12-31), GEOMAR
+   #                 mid-month adjustment as hadisst1p1, see r0003/README.md
+   #                 HadISST 2.2.1.0 has no Antarctic sea ice in 1986-04/05 (data error)
+   #   hadisst2p4-p1986: as hadisst2p4, but with the Antarctic sea ice of 1986-04/05
+   #                 patched (climatology + interpolated anomaly), see r0004/README.md
+   #   hadisst2p4-p1986-m002, hadisst2p4-p1986-m003: as hadisst2p4-p1986 with SST
+   #                 ensemble member 002 / 003 (for CERESMIP ensemble members 2 and 3)
+   #   pcmdi-1-1-10: CMIP7 PCMDI-AMIP-1-1-10 (HadISST1 + OISST v2.1) as used by
+   #                 Trang's ICON-XPP AMIP setup, 1949-01 .. 2022-01-16
+   #   hadisst2p4-clim1850-1879: pre-industrial climatology (monthly means 1850-1879)
+   #                 of the hadisst2p4 products (SST member 001, sea ice HadISST 2.2.1.0),
+   #                 the same annual cycle every year, 1949-01-01 .. 2025-01-16, for
+   #                 CERESMIP piclim-histall (SST/sea ice fixed at PI), see r0005/README.md
+   sstice: hadisst1p1
+   choose_sstice:
+      hadisst1p1:
+         sstice_dir: ${input_dir}/${grid_id}_geomar/sst_and_seaice/r0002
+         sstice_name: CFMIP_ImperialCollege-AMIP-HadISST1p1-1-0-midmonth_194901-202412
+      hadisst1p1-origbcs:
+         sstice_dir: ${input_dir}/${grid_id}_geomar/sst_and_seaice/r0001
+         sstice_name: CFMIP_ImperialCollege-AMIP-HadISST1p1-1-0_194901-202412
+      hadisst2p4:
+         sstice_dir: ${input_dir}/${grid_id}_geomar/sst_and_seaice/r0003
+         sstice_name: HadISST.2.4.0.0-member001_SIC-HadISST.2.2.1.0-midmonth_194901-202112
+      hadisst2p4-p1986:
+         sstice_dir: ${input_dir}/${grid_id}_geomar/sst_and_seaice/r0004
+         sstice_name: HadISST.2.4.0.0-member001_SIC-HadISST.2.2.1.0-patch1986-midmonth_194901-202112
+      hadisst2p4-p1986-m002:
+         sstice_dir: ${input_dir}/${grid_id}_geomar/sst_and_seaice/r0004
+         sstice_name: HadISST.2.4.0.0-member002_SIC-HadISST.2.2.1.0-patch1986-midmonth_194901-202112
+      hadisst2p4-p1986-m003:
+         sstice_dir: ${input_dir}/${grid_id}_geomar/sst_and_seaice/r0004
+         sstice_name: HadISST.2.4.0.0-member003_SIC-HadISST.2.2.1.0-patch1986-midmonth_194901-202112
+      pcmdi-1-1-10:
+         sstice_dir: ${input_dir}/${grid_id}/sst_and_seaice/r0001
+         sstice_name: CMIP_PCMDI-AMIP-1-1-10_194901-202112
+      hadisst2p4-clim1850-1879:
+         sstice_dir: ${input_dir}/${grid_id}_geomar/sst_and_seaice/r0005
+         sstice_name: HadISST.2.4.0.0-member001_SIC-HadISST.2.2.1.0-clim1850-1879-midmonth_194901-202412
+   # extpar file, JSBACH land files and surface namelist settings used if
+   # amip: True (see choose_amip_surface in choose_amip below). The extpar file
+   # and the JSBACH files must belong together (same land-sea mask; JSBACH
+   # notsea = extpar FR_LAND + FR_LAKE in every cell):
+   #   xpp:   ICON-XPP, as Trang's CAP7 AMIP setup: extpar
+   #          ${grid_id}/land/r0003/icon_extpar4jsbach_${grid_id}_20251007_tiles_jsb.nc
+   #          and the JSBACH files of ${grid_id}/land/r0003 (identical to
+   #          r0002 except ic_land_soil.nc, which r0003 takes from an ICON run,
+   #          i.e. spun-up soil moisture), sea-ice snow albedo 0.81/0.71 (Trang)
+   #   core2: as ICON-FESOM (CORE2 mesh): extpar
+   #          ${grid_id}-CORE2/land/r00xx/icon_extpar4jsbach_${grid_id}_20250306_tiles_jsb_cdnc.nc
+   #          (land-sea mask from the FESOM CORE2 mesh, CDNC climatology of the
+   #          GEOMAR tuning) and the JSBACH files of ${grid_id}-CORE2/land/r00xx,
+   #          sea-ice snow albedo 0.80/0.69 (ICON-FESOM namelist templates)
+   #   xpp-r0007: ICON-XPP land data of the 2025-10/11 generation, as Trang's
+   #          mkexp AMIP scripts of 2026-11 (test_jsbach_amip-nwp): extpar and
+   #          JSBACH files of ${grid_id}-0062/land/r0007 (ESACCI vegetation, LUH3
+   #          land use incl. C4 crops, corrected skin conductivity; R2B5 only,
+   #          2.2e6 km2 more land than r0003), ic_land_soil.nc of r0008 (drier
+   #          initial soil moisture, 0.15 vs 0.20 m), sea-ice snow albedo 0.81/0.71
+   #   mixed: as icon-amip-01 (nesh, 1979-2024, 2026-11): CORE2 extpar with the
+   #          ${grid_id}/land/r0002 JSBACH files, sea-ice snow albedo 0.81/0.71.
+   #          Inconsistent land-sea mask (R2B5: 5145 cells), only to reproduce
+   #          icon-amip-01.
+   # All use the same atmosphere tuning: the namelist templates in
+   # namelists/icon/<version>/<resolution>/amip are the ICON-FESOM GEOMAR
+   # templates, which are identical to Trang's namelist apart from the AMIP
+   # settings set in choose_amip.
+   amip_surface: xpp
+   monitoring: False
+   # interpolate the monthly and the daily 3d model-level output to pressure
+   # levels after each run (postprocessing job after tidy, see
+   # choose_interp_to_plev below; interp_to_plev.sh calls
+   # interp_to_pressure_levels.py for the monthly, then for the daily files)
+   interp_to_plev: False
+   # what happens to the model-level files once their pressure-level file
+   # passed the check: move (to outdata/icon/3d_ml) | remove | keep
+   # daily (atm_3d_ml_daily -> atm_3d_pl_daily)
+   interp_to_plev_ml_files: move
+   interp_to_plev_pattern: "${general.expid}_atm_3d_ml_daily_*T000000Z.nc"
+   # monthly (atm_3d_ml -> atm_3d_pl); [0-9] excludes the daily files. Keep the
+   # monthly model-level files (move or keep): the CERESMIP aec needs them.
+   # An empty pattern ("") skips the monthly step.
+   interp_to_plev_monthly_ml_files: move
+   interp_to_plev_monthly_pattern: "${general.expid}_atm_3d_ml_[0-9]*T000000Z.nc"
+   # further options of interp_to_pressure_levels.py, e.g. "--plevels 85000,50000,20000"
+   interp_to_plev_args: ""
 
    compile_infos:
       choose_version:
@@ -50,8 +160,11 @@ icon:
       git-repository: https://gitlab.dkrz.de/icon/icon-model.git 
       repo_options: --recursive
       branch: release-${icon.version} 
-      destination: icon
+      destination: icon-${icon.version} 
       install_bins: build/bin/icon
+      # ICON_CONFIGURE_COMMAND is exported per machine in the computer section
+      # at the end of this file (path relative to build/ or absolute), and can
+      # be overwritten in setups, e.g. icon-fesom.yaml
       comp_command: 'mkdir -p build ; cd build ; 
          $ICON_CONFIGURE_COMMAND ICON_BUNDLED_CFLAGS="$ICON_BUNDLED_CFLAGS -fpic" ICON_BUNDLED_FCFLAGS="$ICON_BUNDLED_FCFLAGS -fpic" ;
          make -j32' 
@@ -78,13 +191,18 @@ icon:
    ozone_dir: ${computer.ozone_dir} 
    aerosol_dir: ${computer.aerosol_dir} 
    jsbach_ic_dir: ${computer.jsbach_ic_dir} 
-   jsbach_forcing_dir: ${computer.jsbach_forcing_dir} 
+   jsbach_forcing_dir: ${computer.jsbach_forcing_dir}
+   # JSBACH initial soil state (overwritten in choose_amip_surface)
+   ic_land_soil_file: ${jsbach_ic_dir}/../r0002/ic_land_soil.nc
    # format start_date/end_date according to ISO_8601 standard used by ICON
    start_rsttime: ${parent_date!syear!smonth!sday}T${parent_date!shour!sminute!ssecond}Z
    #start_rsttime: ${start_date!syear!smonth!sday}T${start_date!shour!sminute!ssecond}Z
    end_rsttime: ${next_date!syear!smonth!sday}T${next_date!shour!sminute!ssecond}Z
    # By default do a cold start
    lresume: false
+   # IFS analysis used for the cold start (overwritten in choose_amip)
+   ifs2icon_dir: ${input_dir}/${grid_id}/initial_conditions/r0001
+   ifs2icon_date: "2000010100"
 
    # parallelization
    nproma: 8 
@@ -171,7 +289,7 @@ icon:
             #msg_level: 1
             restart_filename: ${expid}_restart_atm_<rsttime>.mfr
          radiation_nml:
-            ecrad_data_path: ${model_dir}/icon/externals/ecrad/data/ 
+            ecrad_data_path: ${model_dir}/externals/ecrad/data/ 
          output_nml:
             # TODO: different file names, look at f90nml issue
             # WORKAROUND is using a pre_run_command
@@ -226,7 +344,14 @@ icon:
                NAMELIST_atm:
                    radiation_nml:
                        irad_aero: 12
-                       irad_o3: ${with_ozone} 
+                       irad_o3: ${with_ozone}
+           # AMIP only (see choose_amip), the coupled setups keep the values
+           # of their namelist templates:
+           # scaling of the external (modis) cdnc by the simple plumes,
+           # 2: piControl scaling factor fixed to 1850
+           amip_scale_cdnc_mode: 2
+           # no transient land use change
+           amip_land_use_change: false
            add_forcing_files:
                swflux: swflux_picontrol
                ozone: ozone_picontrol
@@ -247,7 +372,13 @@ icon:
                        irad_cfc12: 4
                    ccycle_nml:
                        ccycle_config%ico2conc: 4
-
+           # AMIP only (see choose_amip), the coupled setups keep the values
+           # of their namelist templates:
+           # 1: transient (historical) cdnc scaling factor
+           amip_scale_cdnc_mode: 1
+           # transient land use change, reads bc_land_frac_${pfts}pfts_<year>.nc
+           # (see bc_land_frac_hist in forcing_sources)
+           amip_land_use_change: true
            add_forcing_files:
                swflux: swflux_hist
                ozone: ozone_hist
@@ -255,8 +386,134 @@ icon:
                bc_land_frac: bc_land_frac_picontrol
                bc_land_frac_hist: bc_land_frac_hist
                volc_hist: volc_hist
-               macv2_sp: macv2_sp
+               macv2_sp: macv2_sp_hist
                greenhouse_gases: greenhouse_gases
+
+       # CERESMIP single-forcing (amip-aer) and all-but-one (amip-noaer) AMIP experiments
+       # (Schmidt et al. 2023), AMIP only (amip: True). "Aerosol" = anthropogenic aerosol
+       # = MACv2-SP plume optics + MACv2-SP CDNC (Twomey) scaling; the Kinne background
+       # (1850) is kept in both, volcanic aerosol counts as natural forcing.
+       # amip-aer: SST/sea ice + anthropogenic aerosol transient, everything else 1850
+       # (as PI-CTRL: GHG constants of the namelist template, piControl solar, land use 1850,
+       # ozone ${with_ozone}, use with_ozone: 5 for the CMIP7 1850 ozone file).
+       # irad_aero 19 = Kinne background (1850 file) + simple plumes, no volcanic aerosol.
+       'amip-aer':
+           add_namelist_changes:
+               NAMELIST_atm:
+                   radiation_nml:
+                       irad_aero: 19
+                       irad_o3: ${with_ozone}
+           amip_scale_cdnc_mode: 1
+           amip_land_use_change: false
+           add_forcing_files:
+               swflux: swflux_picontrol
+               ozone: ozone_picontrol
+               bc_land_frac: bc_land_frac_picontrol
+               macv2_sp: macv2_sp_hist
+
+       # amip-noaer: as cmip7hist (GHG, ozone, solar, land use, volcanic transient), but
+       # without the plumes and with the CDNC scaling fixed at 1850 (scale_cdnc_mode 2).
+       # ICON has no "Kinne 1850 + volcanic" option, so irad_aero 15 (transient Kinne +
+       # volcanic) is used with the 1850 fine-mode Kinne file linked for every year
+       # (bc_aeropt_kinne_sw_b14_fin_<year>.nc); the coarse-mode files are not yearly.
+       # The background aerosol is then identical to irad_aero 18 (same 1850 file).
+       'amip-noaer':
+           add_namelist_changes:
+               NAMELIST_atm:
+                   radiation_nml:
+                       irad_aero: 15
+                       irad_o3: 5
+                       irad_co2: 4
+                       irad_ch4: 4
+                       irad_n2o: 4
+                       irad_cfc11: 4
+                       irad_cfc12: 4
+                   ccycle_nml:
+                       ccycle_config%ico2conc: 4
+           amip_scale_cdnc_mode: 2
+           amip_land_use_change: true
+           add_forcing_files:
+               swflux: swflux_hist
+               ozone: ozone_hist
+               bc_land_frac: bc_land_frac_picontrol
+               bc_land_frac_hist: bc_land_frac_hist
+               volc_hist: volc_hist
+               macv2_sp: macv2_sp_hist
+               greenhouse_gases: greenhouse_gases
+               bc_aeropt_kinne_sw_b14_fin_yearly: kinne_fin_1850_yearly
+
+   # AMIP: standalone ICON with prescribed SST and sea ice, following Trang's
+   # ICON-XPP CAP7 AMIP setup (mkexp, icon-mpim). The default (False) leaves the
+   # coupled ICON-FESOM setup untouched.
+   choose_amip:
+      True:
+         # same namelists as geomar, but with the CMIP7 output streams of Trang's setup
+         namelist_dir: "${general.esm_namelist_dir}/icon/${icon.version}/${icon.resolution}/amip"
+         # HD only provides river runoff to the ocean, not needed in AMIP
+         jsbach_with_hd: no
+         add_namelist_changes:
+            NAMELIST_atm:
+               coupling_mode_nml:
+                  coupled_to_ocean: false
+               nwp_phy_nml:
+                  # set in choose_scenario: 2 (PI-CTRL), 1 (cmip7hist)
+                  scale_cdnc_mode: ${amip_scale_cdnc_mode}
+               lnd_nml:
+                  # 6: SST and sea ice from (daily) files
+                  sstice_mode: 6
+                  sst_td_filename: bc_sst.nc
+                  ci_td_filename: bc_sic.nc
+                  # NWP sea ice model is active in AMIP (set in choose_amip_surface)
+                  albsi_snow_max: ${amip_albsi_snow_max}
+                  albsi_snow_min: ${amip_albsi_snow_min}
+            NAMELIST_lnd:
+               jsb_model_nml:
+                  # stop in case of water conservation problem
+                  enforce_water_budget: error
+               # transient land use change (set in choose_scenario)
+               jsb_alcc_nml:
+                  active: ${amip_land_use_change}
+                  lrestart_cont: true
+                  alcc_filename_prefix: bc_land_frac_${pfts}pfts_
+               jsb_pplcc_nml:
+                  active: ${amip_land_use_change}
+                  lrestart_cont: true
+         add_input_files:
+            sst: sst
+            sic: sic
+         # IFS analysis for the initial date (available for 1970 and 1979)
+         ifs2icon_dir: ${input_dir}/${grid_id}/initial_conditions/r0002
+         ifs2icon_date: ${general.initial_date!syear}010100
+         # extpar, JSBACH land files and sea-ice snow albedo, see amip_surface above
+         choose_amip_surface:
+            xpp:
+               extpar_file: ${input_dir}/${grid_id}/land/r0003/icon_extpar4jsbach_${grid_id}_20251007_tiles_jsb.nc
+               jsbach_ic_dir: ${input_dir}/${grid_id}/land/r0003
+               jsbach_forcing_dir: ${input_dir}/${grid_id}/land/r0003
+               ic_land_soil_file: ${input_dir}/${grid_id}/land/r0003/ic_land_soil.nc
+               amip_albsi_snow_max: 0.81
+               amip_albsi_snow_min: 0.71
+            core2:
+               extpar_file: ${input_dir}/${grid_id}-CORE2/land/r00xx/icon_extpar4jsbach_${grid_id}_20250306_tiles_jsb_cdnc.nc
+               jsbach_ic_dir: ${input_dir}/${grid_id}-CORE2/land/r00xx
+               jsbach_forcing_dir: ${input_dir}/${grid_id}-CORE2/land/r00xx
+               ic_land_soil_file: ${input_dir}/${grid_id}-CORE2/land/r00xx/ic_land_soil.nc
+               amip_albsi_snow_max: 0.80
+               amip_albsi_snow_min: 0.69
+            xpp-r0007:
+               extpar_file: ${input_dir}/${grid_id}-0062/land/r0007/icon_extpar4jsbach_${grid_id}_20251007_tiles_jsb.nc
+               jsbach_ic_dir: ${input_dir}/${grid_id}-0062/land/r0007
+               jsbach_forcing_dir: ${input_dir}/${grid_id}-0062/land/r0007
+               ic_land_soil_file: ${input_dir}/${grid_id}-0062/land/r0008/ic_land_soil.nc
+               amip_albsi_snow_max: 0.81
+               amip_albsi_snow_min: 0.71
+            mixed:
+               extpar_file: ${input_dir}/${grid_id}-CORE2/land/r00xx/icon_extpar4jsbach_${grid_id}_20250306_tiles_jsb_cdnc.nc
+               jsbach_ic_dir: ${input_dir}/${grid_id}/land/r0002
+               jsbach_forcing_dir: ${input_dir}/${grid_id}/land/r0002
+               ic_land_soil_file: ${input_dir}/${grid_id}/land/r0002/../r0002/ic_land_soil.nc
+               amip_albsi_snow_max: 0.81
+               amip_albsi_snow_min: 0.71
 
    #
    # output data settings
@@ -339,8 +596,7 @@ icon:
       atmo_dyn_grid: atmo_dyn_grid 
       atmo_dyn_grid_grfinfo: atmo_dyn_grid_grfinfo 
       extpar: extpar
-      sst: sst
-      sic: sic
+      # sst and sic are added in choose_amip
       bc_land_sso: bc_land_sso
       bc_land_phys: bc_land_phys
       bc_land_soil: bc_land_soil
@@ -381,22 +637,26 @@ icon:
       
       # solar forcing  
       swflux_picontrol: ${input_dir}/common/solar_radiation/swflux_14band_cmip7_picontrol_v4-6_999-4000.nc
-      swflux_hist: ${input_dir}/common/solar_radiation/swflux_14band_cmip7_picontrol_v4-6_999-4000.nc
+      # historical 1849-2023 + scenario 2024-2299 merged by GEOMAR: ICON reads
+      # Dec(year-1)..Jan(year+1), so the historical file alone fails from 2023 on
+      swflux_hist: ${input_dir}/common_geomar/solar_radiation/swflux_14band_cmip7_historical-scenario_v4-6_1849-2299.nc
 
       # ozone forcing
       ozone_picontrol: ${ozone_dir}/bc_ozone_cmip7_picontrol_v1-2_1850.nc
       # TODO: remove tmp changes once ozone data is available
       # for both r2b4 and r2b5
-      ozone_hist: 
+      # historical until 2022 (the historical 2023 file is a copy of 2022),
+      # CMIP7 ScenarioMIP ${cmip7_scenario}-1-0 from 2023 to 2101
+      ozone_hist:
          "${ozone_dir}/bc_ozone_cmip7_picontrol_v1-2_1850.nc":
             to: 1850
          "${ozone_dir}/bc_ozone_cmip7_historical_v2-0_@YEAR@.nc":
             from: 1851
-            to: 2023
-         # TODO: do proper scenario setup
-         "${ozone_dir}/bc_ozone_cmip7_historical_v2-0_2023.nc":
-            from: 2024
-         
+            to: 2022
+         "${ozone_scenario_dir}/bc_ozone_cmip7_scenario_${cmip7_scenario}-1-0_@YEAR@.nc":
+            from: 2023
+            to: 2101
+
       # CMIP7 volcano aerosol forcing
       volc_hist: 
          "${input_dir}/common/aerosol_volcanic_cmip7/bc_aeropt_cmip7_volc_lw_b16_sw_b14_1750.nc":
@@ -404,12 +664,25 @@ icon:
          "${input_dir}/common/aerosol_volcanic_cmip7/bc_aeropt_cmip7_volc_lw_b16_sw_b14_@YEAR@.nc":
             from: 1751
             to: 2023
-      #   # TODO: do proper scenario setup
-         "${input_dir}/common/aerosol_volcanic_cmip7/bc_aeropt_cmip7_volc_lw_b16_sw_b14_2023.nc":
+         # 2024-2025: 2023 scaled with the observed stratospheric AOD of GloSSAC v2.24
+         # (GEOMAR, see README.md there); later years persist 2025
+         # TODO: do proper scenario setup
+         "${input_dir}/common_geomar/aerosol_volcanic_cmip7/bc_aeropt_cmip7_volc_lw_b16_sw_b14_@YEAR@.nc":
             from: 2024
+            to: 2025
+         "${input_dir}/common_geomar/aerosol_volcanic_cmip7/bc_aeropt_cmip7_volc_lw_b16_sw_b14_2025.nc":
+            from: 2026
 
       macv2_sp: ${input_dir}/common/MACv2_simple_plumes_merged/SPv2.1_1850-2023_CMIP7.nc
-      greenhouse_gases: ${input_dir}/common/greenhouse_gases/greenhouse_gases_cmip7_0001-2023.nc
+      # historical + CMIP7 ScenarioMIP ${cmip7_scenario}, identical to the file above
+      # for 1850-2023, which has fill values (9.97e36) from 2024 on
+      macv2_sp_hist: ${input_dir}/common/MACv2_simple_plumes_cmip7/ScenarioMIP/SPv2.1_CMIP7_combined_hist-ScenarioMIP_${cmip7_scenario}_1850-2100.nc
+      # 1850 fine mode linked for every year (scenario amip-noaer, irad_aero 15)
+      kinne_fin_1850_yearly: ${aerosol_dir}/bc_aeropt_kinne_sw_b14_fin_1850.nc
+      # CMIP7 greenhouse gases extended by GEOMAR: 2023 and 2024 from NOAA/GML
+      # (the original 0001-2023 file has 2023 = 2022), 2025 = copy of 2024
+      # (ICON interpolates between mid-year values and needs year+1)
+      greenhouse_gases: ${input_dir}/common_geomar/greenhouse_gases/greenhouse_gases_cmip7_0001-2024.nc
 
       # SST / SEA ICE 
       #sst_ice: 
@@ -421,16 +694,16 @@ icon:
 
    input_sources:
       # input files distributed with the source code
-      cloud_optics: ${model_dir}/icon/data/ECHAM6_CldOptProps.nc
-      radrrtm: ${model_dir}/icon/externals/ecrad/data/RADRRTM
-      radsrtm: ${model_dir}/icon/externals/ecrad/data/RADSRTM
-      socrates_droplet_rrtm: ${model_dir}/icon/externals/ecrad/data/socrates_droplet_scattering_rrtm.nc
-      fu_ice_rrtm: ${model_dir}/icon/externals/ecrad/data/fu_ice_scattering_rrtm.nc
-      mcica_gamma: ${model_dir}/icon/externals/ecrad/data/mcica_gamma.nc
+      cloud_optics: ${model_dir}/data/ECHAM6_CldOptProps.nc
+      radrrtm: ${model_dir}/externals/ecrad/data/RADRRTM
+      radsrtm: ${model_dir}/externals/ecrad/data/RADSRTM
+      socrates_droplet_rrtm: ${model_dir}/externals/ecrad/data/socrates_droplet_scattering_rrtm.nc
+      fu_ice_rrtm: ${model_dir}/externals/ecrad/data/fu_ice_scattering_rrtm.nc
+      mcica_gamma: ${model_dir}/externals/ecrad/data/mcica_gamma.nc
       # "dictionary" describing the translation of user-defined shortnames with names used
       # in ICON's "add_var" call
-      #vardict: ${model_dir}/icon/run/dict.iconam.mpim
-      dictlatbc: ${model_dir}/icon/run/dict.latbc
+      #vardict: ${model_dir}/run/dict.iconam.mpim
+      dictlatbc: ${model_dir}/run/dict.latbc
 
       # ICON grid description file
       #atmo_dyn_grid: ${input_dir}/grids/${grid_name}.nc 
@@ -441,7 +714,7 @@ icon:
       # initial conditions
       #ifs2icon: ${input_dir}/grids/private/dian/mpim/${grid_id}/initial_condition/r0001/ifs2icon_2000010100_${resolution}_${grid_label}.nc
       #extpar: ${input_dir}/grids/public/mpim/0013/nwp/icon_extpar_${grid_id}_${resolution}_${grid_label}_20180820_tiles.nc
-      ifs2icon: ${input_dir}/${grid_id}/initial_conditions/r0001/ifs2icon_2000010100_${grid_id}_${resolution}_${grid_label}.nc
+      ifs2icon: ${ifs2icon_dir}/ifs2icon_${ifs2icon_date}_${grid_id}_${resolution}_${grid_label}.nc
 
       extpar: ${extpar_file}  
       # greenhouse gases
@@ -453,22 +726,23 @@ icon:
       # sveta also links 1851 and 1852 for PI-CTRL...
       kinne_fin: ${aerosol_dir}/bc_aeropt_kinne_sw_b14_fin_1850.nc
 
-      # SST / sea ice
-      # TODO: not sure if that works.
-      sic: ${input_dir}/path/to/data/CI_*_${resolution}_${grid_label}.nc
-      sst: ${input_dir}/path/to/data/SST_*__${resolution}_${grid_label}.nc
+      # SST / sea ice, only used if amip: True (see choose_amip), selected by
+      # sstice (see choose_sstice above)
+      sic: ${sstice_dir}/SeaIce_${sstice_name}_daily_${grid_id}_${resolution}_${grid_label}.nc
+      sst: ${sstice_dir}/SST_${sstice_name}_daily_${grid_id}_${resolution}_${grid_label}.nc
 
       # JSBACH
-      ic_land_soil: ${jsbach_ic_dir}/ic_land_soil.nc
+      # ic_land_soil: ${jsbach_ic_dir}/ic_land_soil.nc
+      ic_land_soil: ${ic_land_soil_file}
       bc_land_sso: ${jsbach_ic_dir}/bc_land_sso.nc
       bc_land_phys: ${jsbach_ic_dir}/bc_land_phys.nc
       bc_land_soil: ${jsbach_ic_dir}/bc_land_soil.nc
-      lctlib: ${model_dir}/icon/externals/jsbach/data/lctlib_nlct21.def
+      lctlib: ${model_dir}/externals/jsbach/data/lctlib_nlct21.def
 
       # HD model 
       #bc_land_hd: ${jsbach_ic_dir}/hdpara_${resolution_lc}_0012_CORE2_sc_hfrac_s_v1.nc
       #bc_land_hd: ${input_dir}/common/hd/input/05deg/hdpara_vs1_12.nc
-      bc_land_hd: ${jsbach_ic_dir}/hdpara_${resolution_lc}_${icon.grid_id}_${fesom.resolution}_sc_hfrac_s_v1.nc
+      bc_land_hd: ${jsbach_ic_dir}/../r0001/hdpara_${resolution_lc}_${icon.grid_id}_sc_hfrac_s_v1.nc
 
    input_in_work:
       cloud_optics: ECHAM6_CldOptProps.nc
@@ -507,16 +781,26 @@ icon:
       bc_aeropt_kinne_sw_b14_fin_yearly: bc_aeropt_kinne_sw_b14_fin_@YEAR@.nc 
       greenhouse_gases: bc_greenhouse_gases.nc
 
+   # need_all_years_of_run: link the yearly files of all years of a multi-year
+   # run (e.g. 5 year slabs), the year offsets refer to its first/last year
    forcing_additional_information:
       ozone:
+         - need_all_years_of_run
          - need_year_before
          - need_year_after
       volc_hist:
+         - need_all_years_of_run
          - need_year_before
          - need_year_after
       bc_land_frac_hist:
+         - need_all_years_of_run
          - need_year_after
          - need_2years_after
+      # only linked in scenario amip-noaer (irad_aero 15 reads year-1, year, year+1)
+      bc_aeropt_kinne_sw_b14_fin_yearly:
+         - need_all_years_of_run
+         - need_year_before
+         - need_year_after
 
         # Postprocessing
    monitoringscript: "run_qp_driver_r2b4_icon-esm-tools.sh"
@@ -542,6 +826,35 @@ icon:
                       #-o ${computer.pool_directories.focipool}/OBS_MONITORING/T63/
                   nproc: 1
 
+   # Only the files of the run that just finished are processed (--start-date,
+   # --end-date), the next run may already be running. The script runs with the
+   # python3 of the job environment (the esm-tools conda env activated by
+   # esm_runscripts), which needs numpy and netCDF4.
+   choose_interp_to_plev:
+      True:
+         workflow:
+            next_run_triggered_by: tidy
+            subjobs:
+               icon_interp_to_plev:
+                  batch_or_shell: shell
+                  order_in_cluster: concurrent
+                  run_on_queue: ${computer.partitions.pp.name}
+                  run_after: tidy
+                  script_dir: ${general.esm_configs_dir}/components/icon
+                  submit_to_batch_system: True
+                  script: "
+                      interp_to_plev.sh
+                      ${icon.experiment_outdata_dir}
+                      ${start_date!syear!smonth!sday}
+                      ${end_date!syear!smonth!sday}
+                      '${icon.interp_to_plev_monthly_pattern}'
+                      ${icon.interp_to_plev_monthly_ml_files}
+                      '${icon.interp_to_plev_pattern}'
+                      ${icon.interp_to_plev_ml_files}
+                      ${icon.interp_to_plev_args}
+                      "
+                  nproc: 1
+
 # This section takes care of dealing with environment changes you might want to do, to
 # deviated from the defaults define for the specific machine
 computer:
@@ -556,8 +869,20 @@ computer:
                jsbach_ic_dir: "" 
                jsbach_forcing_dir: ${jsbach_ic_dir}
 
+               # same environment as for the run section below and as in
+               # icon-fesom.yaml, nesh.intelspack requires the spack environment
                iolibraries: system_libs
-               compiler_mpi: intel2023_ompi415 
+               compiler_mpi: intel2023_ompi416_spack
+               # ICON_CONFIGURE_COMMAND is used in compile_infos.comp_command,
+               # which is executed inside ${icon.destination}/build, so give the
+               # path relative to the build directory (or an absolute path).
+               # Setups (e.g. icon-fesom.yaml) can overwrite this value.
+               add_export_vars:
+                  NETLIBLAPACKROOT: "/gxfs_home/sw/spack/spack0.20.1/usr/opt/spack/linux-rocky8-x86_64/oneapi-2023.2.0/netlib-lapack-3.11.0-krwsdhfz7f26fod7vtcjmzmqpscstyks/"
+                  LIBFYAMLROOT: "/gxfs_home/geomar/smomw235/sw/libfyaml-0.9.6/"
+                  ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intelspack"
+                  #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intel"
+                  #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intelmpi"
             levante:
                extpar_file: ""
                input_dir: "" 
@@ -568,18 +893,15 @@ computer:
 
                iolibraries: None 
                compiler_mpi: None
-               # this should work but esm_master is still stupid and can't resolve computer.name
-               #comp_command: ./config/dkrz/levante.intel --enable-openmp ; make -j 16 
-               #add_module_actions:
-               #   - purge
-               #   - load git
-               #choose_compiler_mpi:
-               #   intel:
-               #      add_export_vars:
-               #         ICON_CONFIGURE_COMMAND: "'./config/dkrz/levante.intel'"
-               #   gcc:
-               #      add_export_vars:
-               #         ICON_CONFIGURE_COMMAND: "'./config/dkrz/levante.gcc'"
+               # ICON ships its own configure wrappers that load the required
+               # modules, hence no compiler_mpi/iolibraries are needed here.
+               # ICON_CONFIGURE_COMMAND is used in compile_infos.comp_command,
+               # which is executed inside ${icon.destination}/build, so give the
+               # path relative to the build directory (or an absolute path).
+               # Setups (e.g. icon-fesom.yaml) can overwrite this value.
+               add_export_vars:
+                  ICON_CONFIGURE_COMMAND: "../config/dkrz/levante.intel"
+                  #ICON_CONFIGURE_COMMAND: "../config/dkrz/levante.gcc"
             "*":
                extpar_file: ""
                input_dir: "" 
@@ -594,16 +916,16 @@ computer:
                # in CMIP7 ICON uses backgroud aerosol + volcanic aerosol + MacSP
                aerosol_dir: ${input_dir}/${icon.grid_id}/aerosol_kinne/r0001
                ozone_dir: ${input_dir}/${icon.grid_id}/ozone/r0002
-               jsbach_ic_dir: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx
+               jsbach_ic_dir: ${input_dir}/${icon.grid_id}/land/r0002 # r0003 has broken links
                jsbach_forcing_dir: ${jsbach_ic_dir}
 
                choose_icon.resolution:
                   R02B04:
                      #extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0012_20250306_tiles_jsb.nc
-                     extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0012_20250306_tiles_jsb_cdnc.nc
+                     extpar_file: ${input_dir}/${icon.grid_id}-CORE2/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
                   R02B05:
                      #extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0030_20260113_tiles_jsb.nc
-                     extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0030_20250306_tiles_jsb_cdnc.nc
+                     extpar_file: ${input_dir}/${icon.grid_id}-CORE2/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
 
                iolibraries: None 
                compiler_mpi: None
@@ -628,21 +950,24 @@ computer:
                # in CMIP7 ICON uses backgroud aerosol + volcanic aerosol + MacSP
                aerosol_dir: ${input_dir}/${icon.grid_id}/aerosol_kinne/r0001
                ozone_dir: ${input_dir}/${icon.grid_id}/ozone/r0002
-               jsbach_ic_dir: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx
+               jsbach_ic_dir: ${input_dir}/${icon.grid_id}/land/r0002 # r0003 has broken links
                jsbach_forcing_dir: ${jsbach_ic_dir}
 
                choose_icon.resolution:
                   R02B04:
                      #extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0012_20250306_tiles_jsb.nc
-                     extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0012_20250306_tiles_jsb_cdnc.nc
+                     extpar_file: ${input_dir}/${icon.grid_id}-CORE2/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
                   R02B05:
                      #extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0030_20260113_tiles_jsb.nc
-                     extpar_file: ${jsbach_ic_dir}/icon_extpar4jsbach_0030_20250306_tiles_jsb_cdnc.nc
+                     extpar_file: ${input_dir}/${icon.grid_id}-CORE2/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
 
-               #iolibraries: None 
-               #compiler_mpi: None
+               # must match the compile environment (see compile section above)
+               iolibraries: system_libs
+               compiler_mpi: intel2023_ompi416_spack
 
                add_export_vars:
+                  NETLIBLAPACKROOT: "/gxfs_home/sw/spack/spack0.20.1/usr/opt/spack/linux-rocky8-x86_64/oneapi-2023.2.0/netlib-lapack-3.11.0-krwsdhfz7f26fod7vtcjmzmqpscstyks/"
+                  LIBFYAMLROOT: "/gxfs_home/geomar/smomw235/sw/libfyaml-0.9.6/"
                   # optimization settings (from DKRZ)
                   MALLOC_TRIM_THRESHOLD_: "-1" 
                   SLURM_DIST_PLANESIZE: 32 

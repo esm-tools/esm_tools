@@ -7,6 +7,8 @@ from loguru import logger
 
 from . import database_actions, helpers, logfiles
 
+# TODO(after-workflow-manager): git diff 3b44a704b~1 4b354be56 -- src/esm_runscripts/observe.py
+
 
 def run_job(config):
     helpers.evaluate(config, "observe", "observe_recipe")
@@ -60,21 +62,18 @@ def init_observe_logs(config):
 
 
 def wait_and_observe(config):
-    # `submitted` is True for batch (compute) jobs launched into a SLURM
-    # allocation. Coupling subjobs (couple_in / couple_out) instead run their
-    # heavy work as a backgrounded process on the login node (`<function> &`),
-    # so `submitted` is False and this observe step would otherwise return
-    # immediately -- triggering the next job (prepcompute) while couple_in is
-    # still running. For a light coupling that finishes before the compute job
-    # clears the queue this is harmless, but a heavy couple_in (e.g. ice2fesom
-    # regenerating a submesh + OASIS weights, ~15 min) then has compute read
-    # half-written coupling files. So also block whenever the monitored PID is a
-    # live local process, regardless of `submitted`.
-    monitor_pid = config["general"].get("launcher_pid")
-    try:
-        have_live_local_job = psutil.pid_exists(int(monitor_pid))
-    except (TypeError, ValueError):
-        have_live_local_job = False
+    """Wait for the observed job to finish, then check it for errors.
+
+    Batch jobs (``submitted`` is True) are always waited for. Shell subjobs
+    (e.g. coupling subjobs without ``submit_to_batch_system``) run as a
+    background process of the generated ``.run`` script on the host of the
+    previous workflow step: usually the first node of the previous compute
+    job's allocation, or the login node when the experiment is started or
+    restarted by hand. For those ``submitted`` is False, so they are also
+    waited for while the observed PID (``launcher_pid``) is a live local
+    process. Otherwise the next job could start on half-written files.
+    """
+    have_live_local_job = job_is_still_running(config)
     if config["general"]["submitted"] or have_live_local_job:
         thistime = 0
         error_check_list = assemble_error_list(config)
@@ -269,9 +268,8 @@ def check_for_errors(config):
 
 
 def job_is_still_running(config):
-    # launcher_pid arrives from the CLI as a string (argparse has no type=int)
-    # and defaults to -666 when absent; cast defensively so a missing/odd value
-    # reports "not running" instead of raising inside the observe loop.
+    # launcher_pid defaults to -666 when no PID is given; the cast guards
+    # against a missing or non-integer value reaching psutil.
     try:
         return psutil.pid_exists(int(config["general"]["launcher_pid"]))
     except (TypeError, ValueError):

@@ -124,6 +124,7 @@ def parse_shargs():
         "--pid",
         help="The PID of the task to observe.",
         dest="launcher_pid",
+        type=int,
         default=-666,
     )
 

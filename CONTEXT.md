@@ -115,6 +115,11 @@ Testing framework for compilation scripts and simulation runs. Reference data li
 - esm_master: the component scan (`compile_info.py`) keeps only `relevant_entries` (e.g. `comp_command`). `main_flow` then builds a full `SimulationSetup` (`execution_mode: compile`) and overrides those entries from it (`update_relevant_entries_with_config`). Compile env vars come from `computer.add_export_vars` gated by `choose_general.execution_mode: compile`.
 - Multiple `add_` prefixes (`add_add_..._namelist_changes`) are equivalent to a single `add_`, because the parser strips all of them.
 
+### Workflow subjobs and observe
+- A workflow subjob without `submit_to_batch_system` is a `shell` job (`workflow.py:231-234`). It runs as a background process of the generated `.run` file on the host of the previous workflow step. That is usually the first node of the previous compute job's allocation (observe_compute → tidy → … → prepcompute run there), or the login node when the experiment is started or restarted by hand.
+- `observe.wait_and_observe` waits for batch jobs and for live local PIDs (`--pid`, `type=int`). `check_coupling_failure` stops the workflow on a `.coupling_failed` sentinel written by the coupling shell functions.
+- Files with code to revisit for the new workflow manager carry one line: `# TODO(after-workflow-manager): git diff <first>~1 <last> -- <file>`. Running that command shows the combined original diff, the same as the PR's "Files changed". Only use a range if no unrelated commit touched the file in it; check with `git log <first>~1..<last> -- <file>`. Find all of them with `git grep -n "TODO(after-workflow-manager)"`.
+
 ### Config directory parameter
 - `esm_configs_dir` in `general` section points at `esm_tools.get_config_filepath()` (set in `esm_parser/esm_parser.py:3155`)
 - Used in YAML configs as `${general.esm_configs_dir}/...` to reference scripts/files under the configs tree

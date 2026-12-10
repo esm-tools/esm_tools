@@ -18,11 +18,22 @@ lpj_guess:
     co2_workname_cmip6: mole_fraction_of_carbon_dioxide_in_air_input4MIPs_lpjg.nc
     co2_workname_cmip7: co2_input4MIPs_GHGConcentrations_CMIP_CR-CMIP-1-0-0_gm_1750-2022.nc
 
-    # LUH3 dataset and year ranges of the TCO95/TCO319 land-use files; the ScenarioMIP
-    # scenarios (choose_scenario h, vl) switch them to their 2022-2100 files.
-    luh3_dataset: "CMIP_UofMD-landState-3-1-2"
+    # LUH3 land use (CMIP7): <kind>_input4MIPs_landState_${luh3_dataset}_gn_<years>_${resolution}.nc
+    # in luh3_input_dir. v3.1.2 is regridded per resolution into land_use/<resolution>/ for
+    # the resolutions in luh3_v312_resolutions; the others read v3.1.1 from land_use/regridded/.
+    # The ScenarioMIP scenarios (choose_scenario h, vl) switch to their 2022-2100 files.
+    luh3_v312_resolutions: "TCO95 TCO319"
+    luh3_v312: "$(( '${lpj_guess.resolution}' in '${lpj_guess.luh3_v312_resolutions}'.split() ))"
+    luh3_hist_version: "3-1-1"
+    luh3_dataset: "CMIP_UofMD-landState-${lpj_guess.luh3_hist_version}"
     luh3_states_years: "0850-2024"
     luh3_transitions_years: "0850-2023"
+    choose_luh3_v312:
+        true:
+            luh3_hist_version: "3-1-2"
+            luh3_input_dir: ${lpj_guess.input_dir}/land_use/${lpj_guess.resolution}/
+        false:
+            luh3_input_dir: ${lpj_guess.input_dir}/land_use/regridded/
 
     choose_mip:
         "cmip6":
@@ -38,24 +49,11 @@ lpj_guess:
             ndep_cmip_dir: "../ndep/"
 
             use_luh3_input: 1  # CMIP7 uses LUH3 NetCDF files
-            luh3_input_dir: ${lpj_guess.input_dir}/land_use/regridded/
             use_luh3_yearly_transitions: 0
             file_luh3_transitions_dir: "${lpj_guess.input_dir}/land_use/transitions_yearly"
-            file_luh3_transitions: "${lpj_guess.input_dir}/land_use/regridded/multiple-transitions_input4MIPs_landState_CMIP_UofMD-landState-3-1-1_gn_0850-2023_${lpj_guess.resolution}.nc"
-            file_luh3_states: "${lpj_guess.input_dir}/land_use/regridded/multiple-states_input4MIPs_landState_CMIP_UofMD-landState-3-1-1_gn_0850-2024_${lpj_guess.resolution}.nc"
-            file_luh3_management: "${lpj_guess.input_dir}/land_use/regridded/multiple-management_input4MIPs_landState_CMIP_UofMD-landState-3-1-1_gn_0850-2024_${lpj_guess.resolution}.nc"
-            # LUH3 v3.1.2 where it has been regridded for the resolution.
-            choose_lpj_guess.resolution:
-                TCO95:
-                    luh3_input_dir: ${lpj_guess.input_dir}/land_use/TCO95/
-                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/TCO95/multiple-transitions_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_transitions_years}_TCO95.nc"
-                    file_luh3_states: "${lpj_guess.input_dir}/land_use/TCO95/multiple-states_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO95.nc"
-                    file_luh3_management: "${lpj_guess.input_dir}/land_use/TCO95/multiple-management_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO95.nc"
-                TCO319:
-                    luh3_input_dir: ${lpj_guess.input_dir}/land_use/TCO319/
-                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/TCO319/multiple-transitions_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_transitions_years}_TCO319.nc"
-                    file_luh3_states: "${lpj_guess.input_dir}/land_use/TCO319/multiple-states_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO319.nc"
-                    file_luh3_management: "${lpj_guess.input_dir}/land_use/TCO319/multiple-management_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO319.nc"
+            file_luh3_transitions: "${lpj_guess.luh3_input_dir}/multiple-transitions_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_transitions_years}_${lpj_guess.resolution}.nc"
+            file_luh3_states: "${lpj_guess.luh3_input_dir}/multiple-states_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_${lpj_guess.resolution}.nc"
+            file_luh3_management: "${lpj_guess.luh3_input_dir}/multiple-management_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_${lpj_guess.resolution}.nc"
             run_landcover: 1
             run_natural: 1
             run_crop: 1

@@ -31,16 +31,7 @@ These are the CMIP7 ScenarioMIP experiments H (high) and VL (very low), run emis
 
    The table rows run from 1850 to 2100: 251 rows, with 2022 at row 173. In 2022 the scenario values match the table to within 0.1 % for CFC-12 and 1 % for SF6, and the script scales them to match exactly.
 
-2. Write the iceberg start rate from the esm-hist leg 2020-2021:
-
-       python3 -c "
-       import json, os
-       exp = '/albedo/work/projects/p_awiesm3_cmip7/$USER/runtime/awiesm3-v3.5.2-cc/AWI-ESM3-CC-LR-CMIP7-esm-hist'
-       leg = [e for e in json.load(open(exp + '/couple/icb_ledger.json'))['legs']
-              if e['step'] == 'budget' and e['start'] == '2020-01-01' and e['end'] == '2021-12-31']
-       out = '/albedo/work/projects/p_awiesm3_cmip7/branch_inputs/esm-hist_20211231'
-       os.makedirs(out, exist_ok=True)
-       json.dump({'rate_gt_yr': leg[0]['target_gt_yr']}, open(out + '/iceberg_rate_init.json', 'w'))"
+2. The first leg seeds icebergs at the rate of esm-hist's last budget (2020-2021). It reads it directly from `<esm-hist>/couple/icb_ledger.json` (`fesom.icb_init_rate_file`), so no file has to be prepared.
 
 3. The runscripts install the esm_tools branch `feat/awiesm3-v3.5.2-cc-esm-scen7-h-vl`, so push it first, or set `install_esm_tools_branch` to a tag of it.
 

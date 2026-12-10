@@ -31,15 +31,19 @@ These are the CMIP7 ScenarioMIP experiments H (high) and VL (very low), run emis
 
    The table rows run from 1850 to 2100: 251 rows, with 2022 at row 173. In 2022 the scenario values match the table to within 0.1 % for CFC-12 and 1 % for SF6, and the script scales them to match exactly.
 
-2. The first leg seeds icebergs at the rate of esm-hist's last budget (2020-2021). It reads it directly from `<esm-hist>/couple/icb_ledger.json` (`fesom.icb_init_rate_file`), so no file has to be prepared.
+2. The LUH3 transition files. LPJ-GUESS applies the transition of year Y-1 in year Y, but the scenario transition files start in 2022. The configuration therefore reads 2021-2099 files in `/albedo/pool/lpj-guess/land_use/<resolution>/`:
+   `multiple-transitions_input4MIPs_landState_ScenarioMIP_UofMD-landState-{h,vl}-3-1-1_gn_2021-2099_{TCO95,TCO319}.nc`.
+   Their first time step is the 2021 transition (2021→2022) of CMIP UofMD-landState-3-1-2, the rest is the scenario file. They are joined with `ncrcat`, which matches the variables by name. `cdo mergetime` matches them by position, and the variable order differs between the historical and the scenario files. Only a member of `p_pool_lpjg` can write to the pool.
 
-3. The fire population density for the scenario, `annual_population_density_{h,vl}.nc` (1850-2021 as historical, then PIK-`<s>`-1-0-0 to 2100), has to be in `<pool>/lpj-guess/fire/TCO95/`. It was built on Levante; copy it to albedo:
+3. The first leg seeds icebergs at the rate of esm-hist's last budget (2020-2021). It reads it directly from `<esm-hist>/couple/icb_ledger.json` (`fesom.icb_init_rate_file`), so no file has to be prepared.
+
+4. The fire population density for the scenario, `annual_population_density_{h,vl}.nc` (1850-2021 as historical, then PIK-`<s>`-1-0-0 to 2100), has to be in `<pool>/lpj-guess/fire/TCO95/`. It was built on Levante; copy it to albedo:
 
        scp levante:/work/ab0246/a270092/input/lpj-guess/fire/TCO95/annual_population_density_{h,vl}.nc /albedo/pool/lpj-guess/fire/TCO95/
 
    The historical `annual_population_density.nc` ends in 2025, and LPJ-GUESS aborts past the end of the file.
 
-4. The runscripts install the esm_tools tag `AWI-ESM3-v3.5.2-CC-LR-CMIP7-esm-scen7`.
+5. The runscripts install the esm_tools tag `AWI-ESM3-v3.5.2-CC-LR-CMIP7-esm-scen7`.
 
 Then submit:
 
@@ -52,4 +56,3 @@ There are 16 legs: 15 of 5 years, then 2097-2100.
 ## Known steps at the branch point
 
 - **N deposition.** esm-hist reads `<var>_TCO95_hist_d1.nc`, which comes from FZJ-CMIP-nitrogen 1-2 remapped through TL255. The scenarios read the FZJ ScenarioMIP files, which are consistent with FZJ-CMIP-nitrogen 2-0. In 2022, compared with hist_d1, the global means are about ×1.6 for drynhx, ×1.4 for wetnhx, ×0.9 for drynoy and ×1.0 for wetnoy. The jump comes from the historical file, not from the scenarios. It is the same for H and VL.
-- **Land-use transition 2021→2022.** The scenario transition files start in 2022, so LPJ-GUESS applies no transition in the first year. From 2023 on, it applies the scenario's transitions.

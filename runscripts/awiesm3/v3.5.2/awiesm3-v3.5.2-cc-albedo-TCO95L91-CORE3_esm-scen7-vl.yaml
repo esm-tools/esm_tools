@@ -1,0 +1,153 @@
+# AWI-ESM3 v3.5.2 cc-LR CMIP7 esm-scen7-vl (ScenarioMIP, emission-driven), 2022-2100, branched from esm-hist at the end of 2021.
+# The forcing comes from general.cmip_experiment; this file holds the parent, the dates and the layout.
+general:
+    user: !ENV ${USER}
+    install_esm_tools_branch: 'feat/awiesm3-v3.5.2-cc-esm-scen7-h-vl'
+    setup_name: "awiesm3"
+    version: "v3.5.2-cc"
+    cmip_experiment: esm-scen7-vl
+    with_co2_emissions: true
+    account: !ENV ${ESM_ACCOUNT}
+    compute_time: "08:00:00"
+    initial_date: "2022-01-01"
+    final_date: "2101-01-01"
+    base_dir: "/albedo/work/projects/p_awiesm3_cmip7/${user}/runtime/${general.setup_name}-${general.version}/"
+    nday: 0
+    nmonth: 0
+    nyear: 5
+    # the last leg, 2097-2100
+    choose_general.run_number:
+        16:
+            nyear: 4
+    clean_old_rundirs_except: 10
+    clean_old_rundirs_keep_every: 10
+    use_venv: true
+    pre_run_commands: "ulimit -n 262144 || ulimit -n 65535 || true; export ESM_ACCOUNT=$(sshare -U -n -P -u $USER -o FairShare,Account | sort -t'|' -k1,1nr | head -1 | cut -d'|' -f2)"
+    branch_parent_dir: "/albedo/work/projects/p_awiesm3_cmip7/${user}/runtime/${general.setup_name}-${general.version}/AWI-ESM3-CC-LR-CMIP7-esm-hist"
+    branch_parent_leg: "20200101-20211231"
+
+computer:
+    qos: "boost"
+    mail_type: "END,FAIL"
+    add_export_vars:
+        PATH[(100)]: "$HOME/.local/bin:$PATH"
+
+awiesm3:
+    postprocessing: false
+    model_dir: "/albedo/work/user/${user}/model_codes/${general.setup_name}-${general.version}/"
+
+fesom:
+    resolution: "CORE3"
+    nproc: 2688
+    omp_num_threads: 1
+    ranks_per_node: 96
+    with_cavity: true
+    cmip7_cmor_output: true
+    recom_xios_output: true
+    cmip7_3h_output: true
+    cmip7_daily_3d_output: true
+    recom_cmip7_diags: true
+    restart_rate: ${general.nyear}
+    restart_unit: 'y'
+    restart_first: ${general.nyear}
+    lresume: true
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-hist"
+    ini_parent_date: "2021-12-31"
+    ini_restart_dir: "${general.branch_parent_dir}/restart/fesom/"
+    recom_cold_start: false
+    # {"rate_gt_yr": target_gt_yr of the parent's last budget in couple/icb_ledger.json}
+    icb_init_rate_file: "/albedo/work/projects/p_awiesm3_cmip7/branch_inputs/esm-hist_20211231/iceberg_rate_init.json"
+    choose_general.run_number:
+        1:
+            icb_restart_ism: "${ini_restart_dir}/iceberg.restart.ISM_${general.branch_parent_leg}"
+            add_restart_in_sources:
+                par_oce_restart: "${ini_restart_dir}/fesom.2022-01-01.oce.restart/*.nc"
+                par_ice_restart: "${ini_restart_dir}/fesom.2022-01-01.ice.restart/*.nc"
+                par_bio_restart: "${ini_restart_dir}/fesom.2022-01-01.bio.restart/*.nc"
+                icb_restart: "${ini_restart_dir}/iceberg.restart_${general.branch_parent_leg}"
+                icb_restart_ISM: "${ini_restart_dir}/iceberg.restart.ISM_${general.branch_parent_leg}"
+    add_namelist_changes:
+        namelist.recom:
+            pavariables:
+                restore_alkalinity: false
+        namelist.config:
+            icebergs:
+                l_allowgrounding: 1
+                l_cap_ibhf_n: true
+
+lpj_guess:
+    resolution: "TCO95"
+    mip: cmip7
+    ch4_to_coupled_co2: true
+    daily_output: true
+    monthly_output: true
+    yearly_output: true
+    nproc: 64
+    omp_num_threads: 2
+    lresume: true
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-hist"
+    ini_parent_date: "2021-12-31"
+    ini_restart_dir: "${general.branch_parent_dir}/restart/lpj_guess/"
+    choose_general.run_number:
+        1:
+            restart_in_sources:
+                state: "${ini_restart_dir}/lpjg_state_2022/*"
+            restart_in_in_work:
+                state: lpjg_state_${initial_date!syear}/*
+            add_input_sources:
+                vegin: "${oasis3mct.ini_restart_dir}/vegin.nc_${general.branch_parent_leg}"
+                "VegInit_[[proc_list-->PROC_NUM]]": "${oasis3mct.ini_restart_dir}/vegin.nc_${general.branch_parent_leg}"
+                rst_co2_av: "${oasis3mct.ini_restart_dir}/rst_co2_av.nc_${general.branch_parent_leg}"
+                "rst_co2_avInit_[[proc_list-->PROC_NUM]]": "${oasis3mct.ini_restart_dir}/rst_co2_av.nc_${general.branch_parent_leg}"
+            add_input_in_work:
+                rst_co2_av: rst_co2_av.nc
+                "rst_co2_avInit_[[proc_list-->PROC_NUM]]": runPROC_NUM/rst_co2_av.nc
+
+oifs:
+    resolution: "TCO95"
+    levels: "L91"
+    prepifs_expid: ab45
+    input_expid: awi3
+    wam: true
+    mip: cmip7
+    cmip7_cmor_output: true
+    co2_massfix_beta: -1
+    time_step: 3600
+    nproc: 192
+    omp_num_threads: 4
+    lresume: true
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-hist"
+    ini_parent_date: "2021-12-31T23:00:00"
+    ini_restart_dir: "${general.branch_parent_dir}/restart/oifs/"
+    prev_run_config_file: "${general.branch_parent_dir}/config/AWI-ESM3-CC-LR-CMIP7-esm-hist_finished_config.yaml_${general.branch_parent_leg}"
+
+oasis3mct:
+    use_lucia: false
+    lresume: true
+    time_step: 3600
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-esm-hist"
+    ini_parent_date: "2021-12-31"
+    ini_restart_dir: "${general.branch_parent_dir}/restart/oasis3mct/"
+    choose_general.run_number:
+        1:
+            add_restart_in_sources:
+                rstas.nc: "${ini_restart_dir}/rstas.nc_${general.branch_parent_leg}"
+                rstos.nc: "${ini_restart_dir}/rstos.nc_${general.branch_parent_leg}"
+                vegin.nc: "${ini_restart_dir}/vegin.nc_${general.branch_parent_leg}"
+                rst_co2_av.nc: "${ini_restart_dir}/rst_co2_av.nc_${general.branch_parent_leg}"
+                rst_co2_ao.nc: "${ini_restart_dir}/rst_co2_ao.nc_${general.branch_parent_leg}"
+
+xios:
+    with_model: [oifs, fesom]
+    # one writer per pool, as the parent (MPI-IO/SIGBUS with shared writes)
+    nproc: 32
+    omp_num_threads: 1
+    interleave_into: [oifs]
+    ranks_per_node: 5
+    compression_level: 1
+    ratio_server2: 75
+    number_pools_server2: 24
+
+rnfmap:
+    omp_num_threads: 4
+    interleave_into: [oifs]

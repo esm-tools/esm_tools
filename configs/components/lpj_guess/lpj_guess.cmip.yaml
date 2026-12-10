@@ -19,21 +19,13 @@ lpj_guess:
     co2_workname_cmip7: co2_input4MIPs_GHGConcentrations_CMIP_CR-CMIP-1-0-0_gm_1750-2022.nc
 
     # LUH3 land use (CMIP7): <kind>_input4MIPs_landState_${luh3_dataset}_gn_<years>_${resolution}.nc
-    # in luh3_input_dir. v3.1.2 is regridded per resolution into land_use/<resolution>/ for
-    # the resolutions in luh3_v312_resolutions; the others read v3.1.1 from land_use/regridded/.
+    # in land_use/<resolution>/. Historical: UofMD-landState-3-1-2 (DOI 10.5281/zenodo.19261724),
+    # the version input4MIPs names for CMIP7; its data equal v3.1.1, which lacks the DOI.
     # The ScenarioMIP scenarios (choose_scenario h, vl) switch to their 2022-2100 files.
-    luh3_v312_resolutions: "TCO95 TCO319"
-    luh3_v312: "$(( '${lpj_guess.resolution}' in '${lpj_guess.luh3_v312_resolutions}'.split() ))"
-    luh3_hist_version: "3-1-1"
-    luh3_dataset: "CMIP_UofMD-landState-${lpj_guess.luh3_hist_version}"
+    luh3_input_dir: ${lpj_guess.input_dir}/land_use/${lpj_guess.resolution}/
+    luh3_dataset: "CMIP_UofMD-landState-3-1-2"
     luh3_states_years: "0850-2024"
     luh3_transitions_years: "0850-2023"
-    choose_luh3_v312:
-        true:
-            luh3_hist_version: "3-1-2"
-            luh3_input_dir: ${lpj_guess.input_dir}/land_use/${lpj_guess.resolution}/
-        false:
-            luh3_input_dir: ${lpj_guess.input_dir}/land_use/regridded/
 
     choose_mip:
         "cmip6":

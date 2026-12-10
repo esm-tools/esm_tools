@@ -78,7 +78,6 @@ lpj_guess:
     mygrid: ${resolution}
     mip: cmip7
     use_luh3_input: 1  # Explicitly enable LUH3 NetCDF input
-    luh3_input_dir: /work/ab0246/a270092/input/lpj-guess/land_use/regridded/
     fixed_landuse_year: 1850 
     run_landcover: 1
     run_natural: 1

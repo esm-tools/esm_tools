@@ -55,8 +55,8 @@ fesom:
     ini_parent_date: "2021-12-31"
     ini_restart_dir: "${general.branch_parent_dir}/restart/fesom/"
     recom_cold_start: false
-    # {"rate_gt_yr": target_gt_yr of the parent's last budget in couple/icb_ledger.json}
-    icb_init_rate_file: "/albedo/work/projects/p_awiesm3_cmip7/branch_inputs/esm-hist_20211231/iceberg_rate_init.json"
+    # first leg: target of the parent's last budget (2020-2021) in its ledger
+    icb_init_rate_file: "${general.branch_parent_dir}/couple/icb_ledger.json"
     choose_general.run_number:
         1:
             icb_restart_ism: "${ini_restart_dir}/iceberg.restart.ISM_${general.branch_parent_leg}"
@@ -66,19 +66,10 @@ fesom:
                 par_bio_restart: "${ini_restart_dir}/fesom.2022-01-01.bio.restart/*.nc"
                 icb_restart: "${ini_restart_dir}/iceberg.restart_${general.branch_parent_leg}"
                 icb_restart_ISM: "${ini_restart_dir}/iceberg.restart.ISM_${general.branch_parent_leg}"
-    add_namelist_changes:
-        namelist.recom:
-            pavariables:
-                restore_alkalinity: false
-        namelist.config:
-            icebergs:
-                l_allowgrounding: 1
-                l_cap_ibhf_n: true
 
 lpj_guess:
     resolution: "TCO95"
     mip: cmip7
-    ch4_to_coupled_co2: true
     daily_output: true
     monthly_output: true
     yearly_output: true
@@ -142,6 +133,7 @@ xios:
     # one writer per pool, as the parent (MPI-IO/SIGBUS with shared writes)
     nproc: 32
     omp_num_threads: 1
+    # Do not try interleave_into on levante; it seems to help only on albedo.
     interleave_into: [oifs]
     ranks_per_node: 5
     compression_level: 1

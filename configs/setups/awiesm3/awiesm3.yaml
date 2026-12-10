@@ -1394,6 +1394,18 @@ fesom:
     # run-1 directory is the couple dir too. A starting rate can be put into the
     # pool as ${pool_dir}/icebergs_ini/<mesh>/iceberg_rate_init.json
     # ({"rate_gt_yr": ...}); without it the first leg uses icb_default_rate.
+    # v3.5 with icebergs: slow drift where grounded (the namelist template has 2,
+    # stationary) and the iceberg interior heat flux capped at a temperature floor.
+    # All v3.5.1-cc and v3.5.2-cc runs (spin-ups, esm-piControl, esm-hist, flat10) ran so.
+    icb_v35_namelist: "$(( '${general.major_version}' == 'v3.5' and ${general.with_icb} ))"
+    choose_icb_v35_namelist:
+        true:
+            add_add_add_add_add_add_namelist_changes:
+                namelist.config:
+                    icebergs:
+                        l_allowgrounding: 1
+                        l_cap_ibhf_n: true
+
     choose_general.icb_from_budget:
         true:
             ini_iceberg_dir: "${general.experiment_couple_dir}"
@@ -1559,6 +1571,9 @@ fesom:
                         nm_co2_data_file: '${recom_input_path}/MonthlyAtmCO2_gcb2023.nc' # not used but searched for by bin. TODO: test removing.
                     pavariables:
                         recom_restart: "${fesom.recom_restart_flag}"
+                        # Alkalinity restoring is for REcoM in FESOM standalone; coupled,
+                        # the carbon cycle closes through the atmosphere.
+                        restore_alkalinity: false
         false:
             recom_comp_flag: ""
 

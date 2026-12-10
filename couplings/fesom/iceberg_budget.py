@@ -22,7 +22,9 @@ the NEXT one, which may change between restarts.
            --relax-years, so that seeded mass follows owed mass whatever the leg lengths were.
 
 State lives in <couple_dir>/icb_ledger.json. First leg: the rate comes from --init-rate-file if that
-exists (a JSON with "rate_gt_yr", e.g. from the pool), else from --default-rate (1100 Gt/yr).
+exists, else from --default-rate (1100 Gt/yr). --init-rate-file is either a JSON with "rate_gt_yr"
+(e.g. from the pool) or, for a branch, the parent's icb_ledger.json: then the target of the parent's
+last budget that ends before the first leg.
 
 Calving  = snowfall + evaporation - runoff on land south of 60S, from the remapped monthly OpenIFS
            output (sf, e, ro in m of water per hour). This closes against the runoff mapper's
@@ -348,8 +350,22 @@ def _seed(a):
         rate, src = a.default_rate, f"default {a.default_rate:g} Gt/yr"
         if a.init_rate_file and os.path.isfile(a.init_rate_file):
             with open(a.init_rate_file) as fh:
-                rate = float(json.load(fh)["rate_gt_yr"])
-            src = a.init_rate_file
+                init = json.load(fh)
+            if "legs" in init:
+                # the parent's icb_ledger.json: the target of its last budget before this leg
+                start = _date(a.start)
+                prev = [l for l in init["legs"] if l["step"] == "budget" and _date(l["end"]) < start]
+                if not prev:
+                    sys.exit(f"iceberg_budget seed: no budget before {a.start} in {a.init_rate_file}")
+                prev = max(prev, key=lambda l: _date(l["end"]))
+                rate = float(prev["target_gt_yr"])
+                src = f"{a.init_rate_file} (budget {prev['start']}..{prev['end']})"
+            else:
+                rate = float(init["rate_gt_yr"])
+                src = a.init_rate_file
+        elif a.init_rate_file:
+            print(f" *   WARNING: --init-rate-file {a.init_rate_file} does not exist; "
+                  f"the first leg uses the default {a.default_rate:g} Gt/yr")
         led = dict(rate_gt_yr=rate, owed_gt=0.0, seeded_gt=0.0, relax_years=a.relax_years, init=src, legs=[])
     s, e = _date(a.start), _date(a.end)
     days = (e - s).days + 1

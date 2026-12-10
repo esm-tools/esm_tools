@@ -18,6 +18,12 @@ lpj_guess:
     co2_workname_cmip6: mole_fraction_of_carbon_dioxide_in_air_input4MIPs_lpjg.nc
     co2_workname_cmip7: co2_input4MIPs_GHGConcentrations_CMIP_CR-CMIP-1-0-0_gm_1750-2022.nc
 
+    # LUH3 dataset and year ranges of the TCO95/TCO319 land-use files; the ScenarioMIP
+    # scenarios (choose_scenario h, vl) switch them to their 2022-2100 files.
+    luh3_dataset: "CMIP_UofMD-landState-3-1-2"
+    luh3_states_years: "0850-2024"
+    luh3_transitions_years: "0850-2023"
+
     choose_mip:
         "cmip6":
             co2_source_file: ${co2_file_cmip6}
@@ -42,14 +48,14 @@ lpj_guess:
             choose_lpj_guess.resolution:
                 TCO95:
                     luh3_input_dir: ${lpj_guess.input_dir}/land_use/TCO95/
-                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/TCO95/multiple-transitions_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2023_TCO95.nc"
-                    file_luh3_states: "${lpj_guess.input_dir}/land_use/TCO95/multiple-states_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2024_TCO95.nc"
-                    file_luh3_management: "${lpj_guess.input_dir}/land_use/TCO95/multiple-management_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2024_TCO95.nc"
+                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/TCO95/multiple-transitions_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_transitions_years}_TCO95.nc"
+                    file_luh3_states: "${lpj_guess.input_dir}/land_use/TCO95/multiple-states_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO95.nc"
+                    file_luh3_management: "${lpj_guess.input_dir}/land_use/TCO95/multiple-management_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO95.nc"
                 TCO319:
                     luh3_input_dir: ${lpj_guess.input_dir}/land_use/TCO319/
-                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/TCO319/multiple-transitions_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2023_TCO319.nc"
-                    file_luh3_states: "${lpj_guess.input_dir}/land_use/TCO319/multiple-states_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2024_TCO319.nc"
-                    file_luh3_management: "${lpj_guess.input_dir}/land_use/TCO319/multiple-management_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2024_TCO319.nc"
+                    file_luh3_transitions: "${lpj_guess.input_dir}/land_use/TCO319/multiple-transitions_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_transitions_years}_TCO319.nc"
+                    file_luh3_states: "${lpj_guess.input_dir}/land_use/TCO319/multiple-states_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO319.nc"
+                    file_luh3_management: "${lpj_guess.input_dir}/land_use/TCO319/multiple-management_input4MIPs_landState_${lpj_guess.luh3_dataset}_gn_${lpj_guess.luh3_states_years}_TCO319.nc"
             run_landcover: 1
             run_natural: 1
             run_crop: 1
@@ -78,3 +84,25 @@ lpj_guess:
             fixed_ndep: 1850
             fixed_LU: 1850
             onepcCO2: true
+        # CMIP7 ScenarioMIP, 2022-2100: LUH3 and N deposition of the scenario (TCO95 and
+        # TCO319 in the albedo pool). LPJ-GUESS takes the first year of the ndep file from
+        # its time axis. The transition 2021->2022 is not in the scenario file, so the
+        # first year of a run branched from historical at 2022 has no land-use transition.
+        "h":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+            luh3_dataset: "ScenarioMIP_UofMD-landState-h-3-1-1"
+            luh3_states_years: "2022-2100"
+            luh3_transitions_years: "2022-2099"
+            ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-h-1-0_gn_202201-210012_"
+            ndep_file_suffix: ""
+        "vl":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+            luh3_dataset: "ScenarioMIP_UofMD-landState-vl-3-1-1"
+            luh3_states_years: "2022-2100"
+            luh3_transitions_years: "2022-2099"
+            ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-vl-1-0_gn_202201-210012_"
+            ndep_file_suffix: ""

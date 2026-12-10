@@ -658,6 +658,8 @@ fesom:
     # NH/SH values from transit_input_file, row transit_start_index for the first year of the
     # experiment (ti_transit = year - first year + transit_start_index), transit_length rows.
     # read_transit_input skips 22 header lines. Albedo: table v25.08.1, 173 rows (1850-2022).
+    # ScenarioMIP (awiesm3 esm-scen7-*): the table continued to 2100 by
+    # utils/fesom_extend_transit_table.py, 251 rows.
     # Both tracers are required restart variables (io_restart.F90 def_node_var): before the
     # first leg with transit on, add zero sf6.nc and cfc12.nc to the oce restart directory with
     # utils/fesom_add_zero_tracer_restart.py, or FESOM aborts reading the restart.

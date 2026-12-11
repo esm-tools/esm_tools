@@ -120,7 +120,9 @@ def end_of_experiment_all_models(config):
                 with open(logfile, "r") as open_logfile:
                     logfile_array = open_logfile.readlines()
                     for line in logfile_array:
-                        if "# Experiment over" in line:
+                        # "# Experiment over" (old log format) or
+                        # "<time> | PROGRESS | Experiment over" (loguru)
+                        if line.rstrip().endswith("Experiment over"):
                             logger.info(f"    ...{setup_name} is done.")
                             experiment_done = True
                             break

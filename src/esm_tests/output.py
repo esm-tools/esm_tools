@@ -63,7 +63,13 @@ def print_diff(info, sfile, tfile, name, ignore_lines, protected_strings=[]):
 
     # Delete dictionaries to be ignored from the finished_config.yaml
     if "finished_config.yaml" in tfile or "filelist" in tfile:
-        file_t = del_ignore_dicts(info, file_t)
+        ignore_keys = info["ignore"].get("finished_config_dicts", []) + info[
+            "ignore"
+        ].get("compare_only_finished_config_dicts", [])
+        file_t = del_ignore_dicts(info, file_t, ignore_keys)
+        # The reference (``file_s``) is filtered too: ``compare_only_*`` dicts are not
+        # removed when saving, so they are still present in ``last_tested``
+        file_s = del_ignore_dicts(info, file_s, ignore_keys)
 
     # Substitute user lines in target string
     file_t = clean_user_specific_info(info, file_t, protected_strings)
@@ -159,10 +165,10 @@ def write_results_file(info):
     logger.info(f"Results written to '{info['results_file']}'")
 
 
-def del_ignore_dicts(info, yaml_file):
+def del_ignore_dicts(info, yaml_file, ignore_keys=None):
     """
-    Deletes the dictionary items specified in ``info["ignore"]["finished_config_dicts"]
-    from the ``yaml_file``.
+    Deletes the dictionary items specified in ``ignore_keys`` (by default
+    ``info["ignore"]["finished_config_dicts"]``) from the ``yaml_file``.
 
     Parameters
     ----------
@@ -170,12 +176,18 @@ def del_ignore_dicts(info, yaml_file):
         Dictionary that contains the testing info.
     yaml_file : list
         List of lines read from a yaml file.
+    ignore_keys : list, optional
+        Regex patterns of the keys to delete. Defaults to
+        ``info["ignore"]["finished_config_dicts"]``.
 
     Returns
     -------
     new_yaml_files : list
         List of lines from the yaml file, without the ignored dict items.
     """
+    if ignore_keys is None:
+        ignore_keys = info["ignore"].get("finished_config_dicts", [])
+
     new_yaml_file = []
     indentation_level_key = 0
     dict_key_found = False
@@ -190,14 +202,14 @@ def del_ignore_dicts(info, yaml_file):
             in_dict = indentation_level > indentation_level_key
             in_dict |= (
                 indentation_level == indentation_level_key
-                and line.replace(" ", "")[0:1] == "- "
+                and line.lstrip(" ").startswith("-")
             )
             if not in_dict:
                 dict_key_found = False
         # Reset dict_key_in_line
         dict_key_in_line = False
         # Loop through the keys to be ignored and check if they are present on the line
-        for ig_key in info["ignore"].get("finished_config_dicts", []):
+        for ig_key in ignore_keys:
             dict_key_in_line |= bool(re.search(f"{ig_key}:", line))
         # If the key is in the line, set ``dict_key_found`` as ``True`` and store the
         # ``indentation_level`` for use on the next line iteration. If the key is not

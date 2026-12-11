@@ -117,6 +117,9 @@ def main():
     # Special actions for running from GitHub servers
     if info["in_github"]:
         info["rm_user_info"]["HOME_DIR"] = "/__w/esm_tools"
+        # GitHub-only ignores (``github`` section of ``ignore_compare.yaml``)
+        for key, values in info["ignore"].get("github", {}).items():
+            info["ignore"].setdefault(key, []).extend(values)
 
     # Ignore the globbing expansions (``<descr>_glob_<i>``): they depend on the files
     # present on each machine (none on GitHub)

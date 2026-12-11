@@ -15,6 +15,7 @@
 pism2awiesm() {
     echo $(module list)
     . ${FUNCTION_PATH}/../general/ice_domains.functions
+    . ${FUNCTION_PATH}/../general/pism_helpers.functions
     . ${FUNCTION_PATH}/../general/general_lists.functions
     . ${FUNCTION_PATH}/../general/general_helpers.functions
     . ${FUNCTION_PATH}/../general/coupling_general.functions

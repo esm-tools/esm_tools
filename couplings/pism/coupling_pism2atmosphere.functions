@@ -8,6 +8,7 @@ function pism2atmosphere {
     
         . ${FUNCTION_PATH}/../general/general_lists.functions
         . ${FUNCTION_PATH}/../general/coupling_general.functions
+        . ${FUNCTION_PATH}/../general/pism_helpers.functions
 
 
         echo "PISM_TO_ATMOSPHERE=${PISM_TO_ATMOSPHERE}"
@@ -465,33 +466,8 @@ pism_atmosphere_write_surface() {
         rm -f ${_ws_f}.tmp
 }
 
-## @fn pism_surface_elevation_expr()
-## Prints the cdo -expr that turns a PISM file (thk, topg) into the surface
-## height the atmosphere sees, named ${OROG_VARNAME_pism}.
-##
-##   physical (default) -- height of the actual surface above sea level:
-##       grounded ice and bare land:  topg + thk
-##       floating ice:                freeboard  thk * (1 - rho_ice/rho_seawater)
-##       open ocean:                  0
-##     which is max(topg + thk, freeboard) for sea level 0 (PISM's default).
-##   thk_plus_topg (legacy) -- topg + thk everywhere. Over open ocean that is
-##     the bed depth (down to several km below sea level) and over floating ice
-##     it is far too low, so every retreat onto a marine bed pushed ECHAM's
-##     orography below sea level.
-##
-## Both files of an anomaly are evaluated with the same definition, so
-## switching between two chunks does not create a jump in the anomaly.
-## Densities: PISM defaults, overridable through RHO_ICE_pism/RHO_SEAWATER_pism.
-pism_surface_elevation_expr() {
-        if [ "x${orog_surface_definition:-physical}" == "xthk_plus_topg" ]; then
-                echo "${OROG_VARNAME_pism}=thk+topg"
-        else
-                typeset _fb
-                _fb=$(awk -v ri=${RHO_ICE_pism:-910} -v rw=${RHO_SEAWATER_pism:-1028} \
-                        'BEGIN { printf "%.8f", 1 - ri/rw }')
-                echo "${OROG_VARNAME_pism}=((topg+thk) > (thk*${_fb})) ? (topg+thk) : (thk*${_fb})"
-        fi
-}
+# pism_surface_elevation_expr() is defined in general/pism_helpers.functions
+# so both pism2atmosphere and atmosphere2pism use the same surface definition.
 
 function generate_orography_anomaly_over_pism_run {
         echo ""; echo "                 *   calculating surface height change over the last pism chunk"

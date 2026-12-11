@@ -227,12 +227,13 @@ ice2echam_global() {
 ## ---------------------------------------------------------------------------
 ## Restarts edited in place
 ## ---------------------------------------------------------------------------
-## With update_glacial_mask, ice2echam_global rewrites three restarts of the
-## previous chunk in place: glac in the ECHAM restart, the cover fractions in
-## the JSBACH restart, cover fractions and laiMax_dyn in the veg restart. A
-## second run of the same coupling (resubmitting the chunk after a later step
-## failed) used to edit the already edited files again, and the ECHAM backup
-## was overwritten with the edited file each time.
+## With update_glacial_mask, ice2echam_global rewrites the restarts of the
+## previous chunk in place: glac in the ECHAM restart, land cover / soil /
+## phenology / orography fields in the JSBACH and veg restarts, and (when Yasso
+## is active) soil carbon pools in the yasso restart. A second run of the same
+## coupling (resubmitting the chunk after a later step failed) used to edit the
+## already edited files again, and the ECHAM backup was overwritten with the
+## edited file each time.
 ##
 ## Next to each edited restart <file>.nc this keeps
 ##   <file>_pre_ice2echam.nc     the restart as the model wrote it (cp -p)
@@ -257,6 +258,9 @@ ice2echam_edited_restarts() {
                         ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc; do
                 readlink -f ${_er_link}
         done
+        if [ -f "${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc" ]; then
+                readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc
+        fi
 }
 
 ## @fn ice2echam_restore_restarts()
@@ -551,8 +555,7 @@ iterative_coupling_ice_jsbach_update_glacial_mask() {
         set_glacial_mask_jsbach_update_init_file
         cd $here
         rm -rf ${COUPLE_DIR}/jsbach_init_file_modifications
-        set_glacial_mask_jsbach_update_restart_jsbach
-        set_glacial_mask_jsbach_update_restart_veg
+        set_glacial_mask_jsbach_update_restarts
         echo; echo "                 ...done."; echo
 }
 
@@ -1121,17 +1124,41 @@ update_orography_lo_res_from_high_res() {
         rm -f lo_grid.txt lo_anom.nc lo_new.nc lo_rst_raw.nc lo_rst.nc
 }
 
+## @fn update_orography_write_calnoro_grid()
+## Write the 0.5-degree global lon-lat grid expected by calnoro.f90:
+##   xusn(i) = 0.25, 0.75, ..., 359.75 (after readfield's 180-deg swap),
+##   yusn(j) = 89.75, 89.25, ..., -89.75 (north-to-south).
+## calnoro.f90 ignores NetCDF coordinate arrays, so feeding CDO's default
+## south-to-north r720x360 grid (xfirst=0, yfirst=-89.75, yinc=+0.5) mirrored
+## latitudes, inverted the sign of OROTHE (zthe), and shifted longitudes by
+## 0.25 deg; applying cdo -invertlat afterwards flipped rows back without
+## un-negating OROTHE.
+update_orography_write_calnoro_grid() {
+        cat > "$1" <<'EOF'
+gridtype = lonlat
+xsize    = 720
+ysize    = 360
+xfirst   = 0.25
+xinc     = 0.5
+yfirst   = 89.75
+yinc     = -0.5
+EOF
+}
+
 ## @fn update_orography_prepare_calnoro_high_res()
 update_orography_prepare_calnoro_high_res() {
         echo; echo "                *   preparing for external program CALNORO"
         ifile=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
         ofile=topodata.nc
+        typeset _calnoro_grid=calnoro_grid.txt
+        update_orography_write_calnoro_grid "${_calnoro_grid}"
         cdo -s -P 28 \
-                 -remapnn,r720x360 \
+                 -remapnn,${_calnoro_grid} \
                  -setgrid,T511grid \
                  -chname,oromea,OROMEA \
                  $ifile \
                  $ofile 2>>cdo_stderr_ice2echam
+        rm -f "${_calnoro_grid}"
         
         drop_time_dimension $ofile
 }
@@ -1141,12 +1168,15 @@ update_orography_prepare_calnoro() {
         echo; echo "                *   preparing for external program CALNORO"
         ifile=${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc
         ofile=topodata.nc
+        typeset _calnoro_grid=calnoro_grid.txt
+        update_orography_write_calnoro_grid "${_calnoro_grid}"
         cdo -s -P 28 \
-                 -remapnn,r720x360 \
+                 -remapnn,${_calnoro_grid} \
                  -setgrid,${RES_echam}grid \
                  -chname,oromea,OROMEA \
                  $ifile \
                  $ofile 2>>cdo_stderr_ice2echam
+        rm -f "${_calnoro_grid}"
         
         drop_time_dimension $ofile
 }
@@ -1196,7 +1226,14 @@ update_orography_run_calnoro() {
             module load $tmp_mods
         fi
         
-        cdo -s -f nc -setgrid,$RES_echam -invertlat sso_par_fil.srv $ofile 2>>cdo_stderr_ice2echam
+        # calnoro already outputs north-to-south on the ECHAM Gaussian grid;
+        # use ${RES_echam}grid (Gaussian, not spectral ${RES_echam}) without -invertlat.
+        cdo -s -f nc -setgrid,${RES_echam}grid sso_par_fil.srv $ofile 2>>cdo_stderr_ice2echam
+        if [ ! -s "$ofile" ]; then
+                echo " !!! update_orography_run_calnoro: CALNORO produced no output (see ${COUPLE_DIR}/calnoro_stdout_stderr)"
+                echo " S T O P  42"
+                exit 42
+        fi
         #rm sso_par_fil.srv topodata.nc
 }
 
@@ -1900,13 +1937,30 @@ EOF
                         fi
                         echo "                -   jsbach_init_update=changed_cells: ${_ji_gen} only where glac changed against"
                         echo "                    ${_ji_cur}"
+                        typeset _ji_orog_mask=""
+                        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                                if [ -s "${COUPLE_DIR}/mask_oro_update.nc" ]; then
+                                        _ji_orog_mask="${COUPLE_DIR}/mask_oro_update.nc"
+                                elif [ -s "${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc" ]; then
+                                        _ji_orog_mask="${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc"
+                                elif [ -s "${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc" ]; then
+                                        _ji_orog_mask="${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc"
+                                fi
+                        fi
                         if ! ( module load python3 >/dev/null 2>&1
-                               python3 ${FUNCTION_PATH}/../utils/jsbach_merge_changed_cells.py \
-                                       ${_ji_cur} ${_ji_gen} ${_ji_out} ); then
+                               if [ -n "${_ji_orog_mask}" ]; then
+                                       python3 ${FUNCTION_PATH}/../utils/jsbach_merge_changed_cells.py \
+                                               ${_ji_cur} ${_ji_gen} ${_ji_out} \
+                                               --orog-mask "${_ji_orog_mask}"
+                               else
+                                       python3 ${FUNCTION_PATH}/../utils/jsbach_merge_changed_cells.py \
+                                               ${_ji_cur} ${_ji_gen} ${_ji_out}
+                               fi ); then
                                 echo " !!! could not merge ${_ji_gen} into ${_ji_cur}"
                                 echo " S T O P  42"
                                 exit 42
                         fi
+                        unset _ji_orog_mask
                         rm -f ${_ji_gen}
                         ;;
                 *)
@@ -1928,565 +1982,84 @@ EOF
         add_to ${COUPLE_DIR}/jsbach_init_override_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.dat jsbach_init_override.dat config jsbach
 }
 
-## Newly deglaciated cells are given tundra: tile 7 in the 11-tile layout,
-## where JSBACH puts tundra together with C3 grass (utils/jsbach_init_file.f90:
-## cover_fract(7) = c3grass + tundra). Six digits, as in the file names that
-## cdo splitrec/splitlevel write.
-tundra_tile_id=000007
-
-set_glacial_mask_jsbach_update_restart_jsbach() {
-        echo; echo "                *   updating land cover fractions in jsbach restart file >>jsbach<<"
-        echo -e "\t\t-   Making a temporary directory to work in"
-        startdir=$(pwd)
-        if [ -d ${COUPLE_DIR}/update_land_cover_fractions ]; then
-                # Throw away the temporary working directory from last time to
-                # avoid merge problems in the next coupling iteration:
-                rm -rf ${COUPLE_DIR}/update_land_cover_fractions
+## @fn set_glacial_mask_jsbach_update_restarts()
+## GLOBAL. Update the packed JSBACH, veg, and optional Yasso restarts in place
+## via utils/jsbach_update_restarts.py (no Fortran unpack/pack pipeline needed).
+## Runs even on chunks without glacier-mask flips so elevation/orography_std_dev
+## stay synced and pre-existing trapped cells (laiMax_dyn <= 1e-4, rock_fract >= 1,
+## or newly repaired soil) are self-healed.
+set_glacial_mask_jsbach_update_restarts() {
+        echo; echo "                *   updating JSBACH, veg, and optional Yasso restart files"
+        typeset _js_new_init=${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc
+        typeset _js_old_init=$(readlink -f ${FORCING_DIR_jsbach}/jsbach.nc)
+        typeset _js_rst=$(readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc)
+        typeset _veg_rst=$(readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc)
+        typeset _yasso_rst=""
+        if [ -f "${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc" ]; then
+                _yasso_rst=$(readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc)
         fi
-        mkdir -p ${COUPLE_DIR}/update_land_cover_fractions; cd ${COUPLE_DIR}/update_land_cover_fractions
-        echo -e "\t\t-   determining where the glacial mask has advanced and retreated"
-        echo -e "\t\t-   New JSBACH Init File: ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc"
-        echo -e "\t\t-   Old JSBACH Init File: ${FORCING_DIR_jsbach}/jsbach.nc"
-        cdo -s -sub \
-            -selvar,glac ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-            -selvar,glac ${FORCING_DIR_jsbach}/jsbach.nc \
-            ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc 2>> ${COUPLE_DIR}/update_land_cover_fractions/cdo_stderr_ice2echam
-        
-        # Make two masks: one for glacial retreat, and one for glacial advance
-        cdo -s gtc,0 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc
-        cdo -s gtc,0 -mulc,-1 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc
-        sum_new_glaciers=$(cdo -s -output -fldsum -gtc,0 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        sum_new_land=$(cdo -s -output -fldsum -gtc,0 -mulc,-1 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        echo -e "\t\t- Total number of new glacial cells: >>>$sum_new_glaciers<<<"
-        echo -e "\t\t- Total number of new deglacial cells: >>>$sum_new_land<<<"
+        typeset _lctlib=${LCTLIB_FILE:-${FORCING_DIR_jsbach}/lctlib.def}
 
-        if [[ $sum_new_glaciers -eq 0 ]] && [[ $sum_new_land -eq 0 ]]; then
-                echo -e "\t\t- >>>INFO<<< No new land or new glaciers, this routine will be skipped..."
-                newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc)
-                ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_jsbach_restart_file.nc
-                return
+        if [ ! -f "${_js_rst}" ]; then
+                echo " !!! ice2echam: JSBACH restart not found: ${_js_rst}"
+                echo " S T O P  80"
+                exit 80
         fi
-
-        newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc)
-        # the restart as the model wrote it: *_pre_ice2echam.nc (ice2echam_restore_restarts)
-        echo -e "\t\t- Unpacking JSBACH restart file: $newest_jsbach_restart_file"
-        # Ensure that the unpack binary is here:
-        if [ ! -f unpack ]; then
-                if [ -f ${FUNCTION_PATH}/../utils/unpack ]; then
-                        #cp -v ${FUNCTION_PATH}/../utils/unpack ${COUPLE_DIR}/
-                        cp -v ${FUNCTION_PATH}/../utils/unpack .
-                elif [ -f ${FUNCTION_PATH}/../utils/install_jsbach_pack_unpack.sh ]; then
-                        echo "                   install_jsbach_pack_unpack.sh found. Running installation ..."
-                        currentdir=$(pwd)
-                        cd ${FUNCTION_PATH}/../utils/
-                        ./install_jsbach_pack_unpack.sh ${MACHINE}
-                        cd ${currentdir}
-                        #cp -v ${FUNCTION_PATH}/../utils/unpack ${COUPLE_DIR}/
-                        cp -v ${FUNCTION_PATH}/../utils/unpack .
-                else
-                        echo -e "\t\t E R O R R --- unpack binary missing, don't know how to proceed"
-                        exit
-                fi
+        if [ ! -f "${_veg_rst}" ]; then
+                echo " !!! ice2echam: veg restart not found: ${_veg_rst}"
+                echo " S T O P  80"
+                exit 80
         fi
-        
-        echo " *** unpack binary found here: $(pwd) " 2>&1 > ${COUPLE_DIR}/unpack_script_stdout_stderr
-        
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} ./
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc ./
-        echo -e "\t\t- Running unpack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/unpack_file.ksh"
-        echo -e "\t\t- Restart File: $(basename ${newest_jsbach_restart_file})"
-        echo -e "\t\t- Mask file: $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        echo "$(module list)"
-        ${FUNCTION_PATH}/../utils/unpack_file.ksh \
-                $(basename $newest_jsbach_restart_file) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc) \
-                2>&1 > ${COUPLE_DIR}/unpack_script_stdout_stderr
-
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-        restartfile=2d_$(basename ${newest_jsbach_restart_file})
-        # 'cdo showvar' does not work for variables with more than three dimensiones
-        echo "ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '('"
-        variables=$(ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '(')
-        echo $variables
-
-        # Rename the "tiles" dimension to "time", since cdo can only handle 4D
-        # variables if one is called time. This will be corrected again below
-        ncrename -O -d tiles,time 2d_$(basename ${newest_jsbach_restart_file}) 
-        for var in ${variables}; do
-                ncks -O --no_abc \
-                        -v ${var} \
-                        2d_$(basename ${newest_jsbach_restart_file}) \
-                        2d_restart_${EXP_ID}_jsbach_${var}.nc
-
-                if [ ! -f 2d_restart_${EXP_ID}_jsbach_${var}.nc ]; then
-                        echo -e "\t\t !!! WARNING !!! -- no file for ${var}"
-                        echo -e "\t\t                    continue loop"
-                        continue
-                fi
-
-                # Keep the directory clean: make one directory for each variable:
-                here=$(pwd); mkdir -p ${var}; mv 2d_restart_${EXP_ID}_jsbach_${var}.nc ${var}; cd ${var}
-                echo -e "\t\t- Updating JSBACH restart file -- ${var}\n"
-                case ${var} in
-                        cover_fract | cover_fract_pot | veg_ratio)
-                                echo -e "\t\t- Need to set correct cover fractions for retreating and advancing glaciers for $var"
-                                # Split to all the land tiles
-                                #
-                                # NOTE: We use splitrec because we need to
-                                # split fake "timesteps" and not "layers" since
-                                # cdo can't handle 4D without time...remember
-                                # that tiles was renamed to time above.
-                                cdo -s splitrec 2d_restart_${EXP_ID}_jsbach_${var}.nc 2d_restart_${EXP_ID}_jsbach_${var}_tile
-                                mergelist=""
-                                for tile in $(ls 2d_restart_${EXP_ID}_jsbach_${var}_tile0000??.nc); do
-                                        case ${tile} in
-                                                2d_restart_${EXP_ID}_jsbach_${var}_tile000001.nc )
-                                                        echo -e "\t\t Glacier landpoints for ${var} on ${tile}"
-                                                        # New glaciers must have exactly 1 or keep the old value
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${tile} \
-                                                                ${tile}.tmp
-                                                        # New land must get 1e-10 or keep the old value
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                -mulc,1e-10 ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}.tmp \
-                                                                ${tile}
-
-                                                        ;;
-                                                2d_restart_${EXP_ID}_jsbach_${var}_tile${tundra_tile_id}.nc )
-                                                        echo -e "\t\t Tundra for ${var} on ${tile}"
-                                                        # New Glaciers need to be exactly 0 everywhere except on tile 1
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                -mulc,0 ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${tile} \
-                                                                ${tile}.tmp
-                                                        # New land gets the maximum allowed value:
-                                                        # 1 - (ntiles-1)*1e-10 with the other tiles at 1e-10.
-                                                        # NOTE: 1e-9 is only exact for 11 tiles!!
-                                                        # BUG(?): What about the negative values that appear here?
-                                                        cdo -s -subc,1e-9 \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}_maxveg.nc
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}_maxveg.nc \
-                                                                ${tile}.tmp \
-                                                                ${tile}
-                                                        ;;
-                                                *)
-                                                        echo -e "\t\t Nothing special for ${var} on ${tile}"
-                                                        # New glacial tiles get exactly 0
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                -mulc,0 ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${tile} ${tile}.tmp
-                                                        # New land cells get 1e-10: smallest allowed minium
-                                                        cdo -s -ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                -mulc,1e-10 ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}.tmp \
-                                                                ${tile}
-                                                        ;;
-                                        esac
-                                        # Add the fake time axis after the case
-                                        # statement, since the ifthenelse
-                                        # clause might do strange things with
-                                        # the time axis otherwise:
-                                        tile_number=$(echo $tile | rev | cut -d_ -f1 | rev | sed s/tile// | sed s/\.nc//)
-                                        cdo -settaxis,${tile_number}-01-01,00:00:00 $tile ${tile}.time; mv ${tile}.time ${tile}
-                                        mergelist="$mergelist $tile"
-                                done
-                                cdo -s -O mergetime $mergelist ${var}.tmp
-                                # Ensure the name is correct
-                                cdo -s setvar,$var ${var}.tmp 2d_restart_${EXP_ID}_jsbach_${var}.nc
-                                ;;
-                        soil_moisture)
-                                echo -e "\t\t- Need to change soil moisture for $var"
-                                ;;
-                        layer_moisture)
-                                echo -e "\t\t- Need to change layer moisture for $var"
-                                # NOTE: The layer moisture can't exceed the
-                                # holding capacity, which changes under (new)
-                                # glacier cells. Since the glacial mask was
-                                # used to construct the jsbach.nc forcing file,
-                                # we use those values for new glacial cells:
-                                #
-                                # NOTE 2: the layer moisture variable is called
-                                # layer_moist in jsbach init file, not layer
-                                # moisture. Therefore, the setvar command needs
-                                # to rename it
-                                cdo -s -setvar,${var} -ifthenelse \
-                                        ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                        -selvar,layer_moist ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-                                        2d_restart_${EXP_ID}_jsbach_${var}.nc 2d_restart_${EXP_ID}_jsbach_${var}.tmp
-                                cdo -s -setvar,${var} -ifthenelse \
-                                        ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                        -selvar,layer_moist ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-                                       2d_restart_${EXP_ID}_jsbach_${var}.tmp 2d_restart_${EXP_ID}_jsbach_${var}.nc
-                                ;;
-                        rock_fract | veg_ratio_max)
-                                # Under glaciers JSBACH keeps rock_fract=1 and
-                                # veg_ratio_max=0. rock_fract is only reset on
-                                # a cold start, so on a resumed run a
-                                # deglaciated cell keeps rock_fract=1 for good,
-                                # and veg_ratio_max = max(fract_small,
-                                # 1 - (desert_fpc + rock_fract)) never lets any
-                                # vegetation in. Initialise both as on a cold
-                                # start: rock_fract=0, veg_ratio_max from the
-                                # new init file. desert_fpc and
-                                # sum_green_bio_memory are reset to match in
-                                # the >>veg<< restart. New glaciers are left
-                                # to JSBACH, as before.
-                                echo -e "\t\t- Initialising ${var} on new deglacial cells"
-                                if [ "${var}" == "rock_fract" ]; then
-                                        new_value="-mulc,0"
-                                else
-                                        new_value=""
-                                fi
-                                cdo -s -setvar,${var} -ifthenelse \
-                                        ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                        ${new_value} -selvar,veg_ratio_max ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-                                        2d_restart_${EXP_ID}_jsbach_${var}.nc 2d_restart_${EXP_ID}_jsbach_${var}.tmp
-                                mv 2d_restart_${EXP_ID}_jsbach_${var}.tmp 2d_restart_${EXP_ID}_jsbach_${var}.nc
-                                ;;
-                esac
-                cd $here
-        done
-        mergelist=""
-        for var in ${variables}; do
-                ncrename -d .time,tiles ${var}/2d_restart_${EXP_ID}_jsbach_${var}.nc 2>&1 >> ${COUPLE_DIR}/nco_stderr_ice2echam
-                mergelist="$mergelist ${var}/2d_restart_${EXP_ID}_jsbach_${var}.nc"
-        done
-        echo -e "\t\t- Creating merge list"
-        # For debugging:
-        #echo "Done constructing merge list and renaming time to tiles, these files will be merged"
-        #for f in $mergelist; do
-        #        ls -l $f
-        #done
-        # Merge with ncks, since cdo has issues:
-        echo -e "\t\t- Merging with ncks, as cdo has problems"
-        ofile=2d_restart_${EXP_ID}_jsbach_merged.nc
-        for f in $mergelist; do
-                ncks -A -h $f $ofile
-        done
-        echo -e "\t\t- Done merging, now we need to fix the tiles dimension to be limited again rather than unlimited"
-        # Turn "tiles" back to a limited dimension:
-        ncks --fix_rec_dmn tiles $ofile -o tmp; mv tmp $ofile
-        echo -e "\t\t- Finished with modification of variables, now we need to repack"
-        
-        # Ensure that the pack binary is here:
-        if [ ! -f pack ]; then
-                #if [ -f ${FUNCTION_PATH}..//utils/_build/pack ]; then
-                #        cp -v ${FUNCTION_PATH}..//utils/_build/pack .
-                if [ -f ${FUNCTION_PATH}/../utils/pack ]; then
-                        cp -v ${FUNCTION_PATH}/../utils/pack .
-                else
-                        echo -e "\t\t E R O R R --- pack binary missing, don't know how to proceed"
-                        exit
-                fi
+        if [ ! -f "${_js_old_init}" ]; then
+                echo " !!! ice2echam: current JSBACH init file not found: ${_js_old_init}"
+                echo " S T O P  79"
+                exit 79
         fi
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} .
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc .
-        echo -e "\t\t- Running pack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/pack_file.ksh"
-        echo -e "\t\t- Restart File: $(readlink -f ${ofile})"
-        echo -e "\t\t- Mask file: $(readlink -f ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        echo -e "\n\t\t - NOTE: Errors with >VARDIMIDS (value 2) is out of range (1:1)< can be ignored (maybe?)"
-        ${FUNCTION_PATH}/../utils/pack_file.ksh \
-                $(basename $ofile) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)
-
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-
-        mv 1d_$(basename $ofile) ${newest_jsbach_restart_file}
-        ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_jsbach_restart_file.nc
-        # Go back to the previous directory
-        cd ${startdir}
-}
-
-set_glacial_mask_jsbach_update_restart_veg() {
-        echo; echo "                *   updating active and bare plant fractions in jsbach restart file >>veg<<"
-        echo -e "\t\t-   Making a temporary directory to work in"
-        startdir=$(pwd)
-        if [ -d ${COUPLE_DIR}/update_veg ]; then
-                # Throw away the temporary working directory from last time to
-                # avoid merge problems in the next coupling iteration:
-                rm -rf ${COUPLE_DIR}/update_veg
+        if [ ! -f "${_js_new_init}" ]; then
+                echo " !!! ice2echam: new JSBACH init file not found: ${_js_new_init}"
+                echo " S T O P  79"
+                exit 79
         fi
-        mkdir -p ${COUPLE_DIR}/update_veg; cd ${COUPLE_DIR}/update_veg
-
-        # TODO: This next block is repeated code, it should be made it's own function
-        echo -e "\t\t-   determining where the glacial mask has advanced and retreated"
-        echo -e "\t\t-   New JSBACH Init File: ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc"
-        echo -e "\t\t-   Old JSBACH Init File: $(readlink ${FORCING_DIR_jsbach}/jsbach.nc)"
-        cdo -s -selvar,glac -sub \
-            ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-            ${FORCING_DIR_jsbach}/jsbach.nc \
-            ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc 2>> ${COUPLE_DIR}/update_veg/cdo_stderr_ice2echam
-        # Make two masks: one for glacial retreat, and one for glacial advance
-        cdo -s gtc,0 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc ${COUPLE_DIR}/update_veg/new_glaciers.nc
-        cdo -s gtc,0 -mulc,-1 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc ${COUPLE_DIR}/update_veg/new_non_glaciers.nc
-        sum_new_glaciers=$(cdo -s -output -fldsum -gtc,0 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        sum_new_land=$(cdo -s -output -fldsum -gtc,0 -mulc,-1 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        echo -e "\t\t- Total number of new glacial cells: >>>$sum_new_glaciers<<<"
-        echo -e "\t\t- Total number of new deglacial cells: >>>$sum_new_land<<<"
-
-        if [[ $sum_new_glaciers -eq 0 ]] && [[ $sum_new_land -eq 0 ]]; then
-                echo -e "\t\t- >>>INFO<<< No new land or new glaciers, this routine will be skipped..."
-                newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc)
-                ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_veg_restart_file.nc
-                return
+        if [ ! -f "${_lctlib}" ]; then
+                echo " !!! no lctlib.def (${_lctlib}); set LCTLIB_FILE."
+                echo " !!! Without it deglaciated cells keep laiMax_dyn = 0 and never grow vegetation."
+                echo " S T O P  79"
+                exit 79
         fi
 
-        newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc)
-        # the restart as the model wrote it: *_pre_ice2echam.nc (ice2echam_restore_restarts)
-        echo -e "\t\t- Unpacking JSBACH restart file: $newest_jsbach_restart_file"
-        # Ensure that the unpack binary is here:
-        if [ ! -f unpack ]; then
-                #if [ -f ${FUNCTION_PATH}..//utils/_build/unpack ]; then
-                #        cp -v ${FUNCTION_PATH}..//utils/_build/unpack ./
-                if [ -f ${FUNCTION_PATH}/../utils/unpack ]; then
-                        cp -v ${FUNCTION_PATH}/../utils/unpack ./
-                else
-                        echo -e "\t\t E R O R R --- unpack binary missing, don't know how to proceed"
-                        exit
-                fi
+        echo -e "\t\t-   Old JSBACH Init File: ${_js_old_init}"
+        echo -e "\t\t-   New JSBACH Init File: ${_js_new_init}"
+        echo -e "\t\t-   JSBACH Restart File:  ${_js_rst}"
+        echo -e "\t\t-   Veg Restart File:     ${_veg_rst}"
+        if [ -n "${_yasso_rst}" ]; then
+                echo -e "\t\t-   Yasso Restart File:   ${_yasso_rst}"
         fi
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} ./
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc ./
-        echo -e "\t\t- Running unpack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/unpack_file.ksh"
-        echo -e "\t\t- Restart File: $(basename ${newest_jsbach_restart_file})"
-        echo -e "\t\t- Mask file: $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        ${FUNCTION_PATH}/../utils/unpack_file.ksh \
-                $(basename $newest_jsbach_restart_file) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc) \
-                2>&1 > ${COUPLE_DIR}/unpack_veg_script_stdout_stderr
 
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-        restartfile=2d_$(basename ${newest_jsbach_restart_file})
-        # 'cdo showvar' does not work for variables with more than three dimensiones
-        echo "ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '('"
-        variables=$(ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '(')
-        echo $variables
-
-        for var in ${variables}; do
-                ncks -O --no_abc \
-                        -v ${var} \
-                        2d_$(basename ${newest_jsbach_restart_file}) \
-                        2d_restart_${EXP_ID}_veg_${var}.nc
-
-                # The following can be turned into an exit if needed:
-                if [ ! -f 2d_restart_${EXP_ID}_veg_${var}.nc ]; then
-                        echo -e "\t\t !!! WARNING !!! -- no file for ${var}"
-                        echo -e "\t\t                    continue loop"
-                        continue
-                fi
-
-                # Keep the directory clean: make one directory for each variable:
-                here=$(pwd); mkdir -p ${var}; mv 2d_restart_${EXP_ID}_veg_${var}.nc ${var}; cd ${var}
-                echo -e "\t\t- Updating JSBACH restart file -- ${var}\n"
-                case ${var} in
-                        desert_fpc | sum_green_bio_memory )
-                                # Under glaciers JSBACH keeps desert_fpc=1 and
-                                # sum_green_bio_memory=0. dynveg sets, once a
-                                # year (mo_dynveg.f90, desert_fraction and
-                                # calc_veg_ratio_max):
-                                #   memory     <- (memory*(tau-1) + green_bio)/tau,  tau=50a
-                                #   desert_fpc  = 1 - memory
-                                #   veg_ratio_max = 1 - (desert_fpc + rock_fract)
-                                # so with the glacier values a deglaciated cell
-                                # stays a desert for decades, and resetting
-                                # desert_fpc alone is undone after one year.
-                                # Initialise both as JSBACH does on a cold
-                                # start (update_dynveg): memory = veg_ratio_max
-                                # and desert_fpc = 1 - veg_ratio_max, with
-                                # veg_ratio_max from the new init file (there
-                                # extrapolated from the surrounding non-glacier
-                                # land). rock_fract and veg_ratio_max are reset
-                                # in the >>jsbach<< restart. desert_fpc is not
-                                # part of the act_fpc + bare_fpc = 1 closure.
-                                # New glaciers are left to JSBACH, as before.
-                                echo -e "\t\t- Initialising ${var} from veg_ratio_max on new deglacial cells"
-                                if [ "${var}" == "desert_fpc" ]; then
-                                        new_value="-addc,1 -mulc,-1"
-                                else
-                                        new_value=""
-                                fi
-                                cdo -s -setvar,${var} -ifthenelse \
-                                        ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                        ${new_value} -selvar,veg_ratio_max ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.tmp
-                                mv 2d_restart_${EXP_ID}_veg_${var}.tmp 2d_restart_${EXP_ID}_veg_${var}.nc
-                                ;;
-                        laiMax_dyn )
-                                # Dynamic maximum LAI (phenology). JSBACH sets
-                                # it only on a cold start, to MaxLAI of the
-                                # cover type, and never raises it again
-                                # (update_maximum_lai is commented out in
-                                # mo_phenology.f90). Glacier cells carry 0, so
-                                # a deglaciated cell would never grow leaves.
-                                # Set it as JSBACH carries it on such cells:
-                                # deglaciated -> MaxLAI(cover_type) from
-                                # lctlib.def (what every other land cell
-                                # holds), new glacier -> 0 (floored to
-                                # LAI_negligible by JSBACH, as on all glacier
-                                # cells). Not -1: JSBACH would then reset the
-                                # whole nproma block.
-                                _lctlib=${LCTLIB_FILE:-${FORCING_DIR_jsbach}/lctlib.def}
-                                if [ ! -f "${_lctlib}" ]; then
-                                        echo -e "\t\t !!! no lctlib.def (${_lctlib}); set LCTLIB_FILE."
-                                        echo -e "\t\t !!! Without it deglaciated cells keep laiMax_dyn = 0 and never grow vegetation."
-                                        echo " S T O P  79"
-                                        exit 79
-                                fi
-                                echo -e "\t\t- Resetting ${var} on changed glacier cells to MaxLAI(cover_type) from ${_lctlib}"
-                                if ! ( module load python3 >/dev/null 2>&1
-                                       python3 ${FUNCTION_PATH}/../utils/jsbach_reset_laimax_dyn.py \
-                                        2d_restart_${EXP_ID}_veg_${var}.nc \
-                                        ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-                                        ${_lctlib} \
-                                        ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                        ${COUPLE_DIR}/update_veg/new_glaciers.nc ); then
-                                        echo -e "\t\t !!! jsbach_reset_laimax_dyn.py failed"
-                                        echo " S T O P  79"
-                                        exit 79
-                                fi
-                                ;;
-                        bare_fpc )
-                                # For bare fpc, we need the fraction of "bare" under glaciers to be 1
-                                cdo -s ifthenelse \
-                                        ${COUPLE_DIR}/update_veg/new_glaciers.nc \
-                                        ${COUPLE_DIR}/update_veg/new_glaciers.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.tmp
-                                # Over newly deglaciated tiles, we put 95% bare soil
-                                cdo -s ifthenelse \
-                                        ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                        -mulc,0.95 ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.tmp \
-                                        2d_restart_${EXP_ID}_veg_${var}.nc
-                                cdo -s -setvar,$var 2d_restart_${EXP_ID}_veg_${var}.nc ${var}.tmp
-                                mv ${var}.tmp 2d_restart_${EXP_ID}_veg_${var}.nc
-                                ;;
-                        act_fpc )
-                                # NOTE: No correction is applied under
-                                # new_glaciers, this is automatically taken
-                                # care of by JSBACH internally.
-                                #
-                                # For active plant cover fraction, we put 0 on
-                                # all tiles except tundra (tile 7), which gets
-                                # 5%.
-                                #
-                                # Split up the levels
-                                cdo -s splitlevel 2d_restart_${EXP_ID}_veg_${var}.nc 2d_restart_${EXP_ID}_veg_${var}_tile
-                                mergelist=""
-                                for tile in $(ls 2d_restart_${EXP_ID}_veg_${var}_tile0000??.nc); do
-                                        # NOTE: The period before the old
-                                        # dimension name, sfc, indicates
-                                        # optional presence of the dimension
-                                        # (ncrename -d renames dimensions). It
-                                        # seems as if the variable sometimes
-                                        # has the correct dimension name tiles
-                                        # (or maybe my test case was incorrect
-                                        # and had the dimension name sfc). To
-                                        # overcome this, we simply ensure that
-                                        # if sfc is the dimension name, it
-                                        # should be renamed to tiles, and if
-                                        # this is already the case, do nothing:
-                                        ncrename -d .sfc,tiles $tile
-                                        case ${tile} in
-                                                2d_restart_${EXP_ID}_veg_${var}_tile${tundra_tile_id}.nc )
-                                                        echo -e "\t\t- Setting 5% initial cover of tundra for new deglacial cells"
-                                                        cdo -s -setvar,$var -ifthenelse \
-                                                                ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                                                -mulc,0.05 ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                                                ${tile} \
-                                                                ${tile}.tmp
-                                                        mv ${tile}.tmp ${tile}
-                                                        ;;
-                                                * )
-                                                        # For all other tiles:
-                                                        cdo -s -setvar,$var -ifthenelse \
-                                                                ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                                                -mulc,0.0 ${COUPLE_DIR}/update_veg/new_glaciers.nc \
-                                                                ${tile} ${tile}.tmp
-                                                        mv ${tile}.tmp ${tile}
-                                                        ;;
-                                        esac
-                                        mergelist="$mergelist $tile"
-                                done
-                                mkdir pre_merge
-                                cp $mergelist pre_merge
-                                echo -e "\t\t >>> PG DEBUG: Command for merging will be: cdo -v -O merge $mergelist ${var}.tmp"
-                                echo -e "\t\t >>> PG DEBUG: The files in merglist ($mergelist) have been copied here:"
-                                echo -e "\t\t >>> PG DEBUG: pre_merge -- directory contents:"
-                                ls -ratlh pre_merge
-                                cdo -v -O merge $mergelist ${var}.tmp
-                                mv -v ${var}.tmp 2d_restart_${EXP_ID}_veg_${var}.nc
-                                # NOTE: Same as above...not sure why this is needed twice??
-                                ncrename -d .sfc,tiles 2d_restart_${EXP_ID}_veg_${var}.nc
-                                ;;
-                esac
-                cd $here
-        done
-        mergelist=""
-        for var in ${variables}; do
-                mergelist="$mergelist ${var}/2d_restart_${EXP_ID}_veg_${var}.nc"
-        done
-        echo -e "\t\t- Creating merge list"
-        # For debugging:
-        #echo "Done constructing merge list and renaming time to tiles, these files will be merged"
-        #for f in $mergelist; do
-        #        ls -l $f
-        #done
-        # Merge with ncks, since cdo has issues:
-        echo -e "\t\t- Merging with ncks, as cdo has problems"
-        ofile=2d_restart_${EXP_ID}_veg_merged.nc
-        for f in $mergelist; do
-                ncks -A -h $f $ofile
-        done
-        echo -e "\t\t- Finished with modification of variables, now we need to repack"
-        # Ensure that the pack binary is here:
-        if [ ! -f pack ]; then
-                if [ -f ${FUNCTION_PATH}/../utils/pack ]; then
-                        cp -v ${FUNCTION_PATH}/../utils/pack .
-                else
-                        echo -e "\t\t E R O R R --- pack binary missing, don't know how to proceed"
-                        exit
-                fi
+        if ! ( module load python3 >/dev/null 2>&1
+               if [ -n "${_yasso_rst}" ]; then
+                       python3 ${FUNCTION_PATH}/../utils/jsbach_update_restarts.py \
+                               --jsbach-restart "${_js_rst}" \
+                               --veg-restart "${_veg_rst}" \
+                               --yasso-restart "${_yasso_rst}" \
+                               --old-init "${_js_old_init}" \
+                               --new-init "${_js_new_init}" \
+                               --lctlib "${_lctlib}"
+               else
+                       python3 ${FUNCTION_PATH}/../utils/jsbach_update_restarts.py \
+                               --jsbach-restart "${_js_rst}" \
+                               --veg-restart "${_veg_rst}" \
+                               --old-init "${_js_old_init}" \
+                               --new-init "${_js_new_init}" \
+                               --lctlib "${_lctlib}"
+               fi ); then
+                echo " !!! jsbach_update_restarts.py failed"
+                echo " S T O P  79"
+                exit 79
         fi
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} .
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc .
-        echo -e "\t\t- Running pack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/pack_file.ksh"
-        echo -e "\t\t- Restart File: $(readlink -f ${ofile})"
-        echo -e "\t\t- Mask file: $(readlink -f ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        echo -e "\n\t\t - NOTE: Errors with >VARDIMIDS (value 2) is out of range (1:1)< can be ignored (maybe?)"
-        ${FUNCTION_PATH}/../utils/pack_file.ksh \
-                $(basename $ofile) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)
 
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-
-        mv 1d_$(basename $ofile) ${newest_jsbach_restart_file}
-        ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_veg_restart_file.nc
-        # Go back to the previous directory
-        cd ${startdir}
+        ln -sf "${_js_rst}" ${COUPLE_DIR}/latest_jsbach_restart_file.nc
+        ln -sf "${_veg_rst}" ${COUPLE_DIR}/latest_veg_restart_file.nc
+        unset _js_new_init _js_old_init _js_rst _veg_rst _yasso_rst _lctlib
 }
 ## @fn update_land_runoff_select_glacial_discharge()
 ## PER DOMAIN.

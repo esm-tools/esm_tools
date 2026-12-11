@@ -166,36 +166,84 @@ cells inside them. Fixed (also for the footprint above).
 *Propagates to:* `OROMEA`, `GEOSP` and the sub-grid parameters along the edges
 of the ice domains.
 
-**JSBACH init file: only the cells whose glacier changed.** It used to be
-regenerated from the pool's 1850 maps every coupling and replaced `jsbach.nc`
-as a whole; in `AWIESM2.6_full01` that changed `cover_fract` on 3602 cells for
-12 cells of glacier change. Now (`jsbach.jsbach_init_update: changed_cells`)
-the regenerated values are taken only where the glacier mask changed. Year
-and dynamic vegetation are keys (`jsbach_init_year`, `jsbach_init_dynveg`),
-and the generated file is found by the name the program prints instead of the
-hard-coded T63 name.
+**JSBACH init file and packed restart updates (`jsbach_merge_changed_cells.py`, `jsbach_update_restarts.py`).**
+`jsbach.nc` used to be regenerated from the pool's 1850 maps every coupling and
+replaced as a whole; in `AWIESM2.6_full01` that changed `cover_fract` on 3602
+cells for 12 cells of glacier change. Now (`jsbach.jsbach_init_update:
+changed_cells`) the regenerated values are taken where the glacier mask changed,
+`elevation`/`orography_std_dev` are also synced on orography-changed cells
+(`--orog-mask`), and pre-existing ice-free cells with `soil_depth <= 0` receive
+the regenerated static soil parameters. Year and dynamic vegetation are keys
+(`jsbach_init_year`, `jsbach_init_dynveg`), and the generated file is found by
+the name the program prints instead of the hard-coded T63 name.
 
 *To reproduce the reference behaviour:* `jsbach_init_update: full`.
 
-**Maximum LAI on cells whose glacier changed.** JSBACH sets the dynamic
-maximum LAI `laiMax_dyn` (veg restart) only on a cold start, to
-`MaxLAI(cover_type)`, and never raises it again (`update_maximum_lai` is
-commented out in `mo_phenology.f90` of echam-6.3.05p2). Glacier cells carry
-`LAI_negligible` (1e-5) on every tile, so a deglaciated cell kept that value and
-could never grow leaves: in the T2 deglaciation runs formerly glaciated Canada
-and Scandinavia stayed about 75 % desert at 127 ka (LAI 0.1-0.3, July T2m
-7-15 K too warm), and in `flextest_20261123` all 23 deglaciated cells had
-`laiMax_dyn` = 0 on all tiles. The veg-restart update now sets `laiMax_dyn` on
-deglaciated cells to `MaxLAI(cover_type)` from the run's `lctlib.def` (what
-every other land cell holds; never lower than before) and leaves it unchanged
-on new glaciers (`utils/jsbach_reset_laimax_dyn.py`; exit 79 without
-`lctlib.def`). New glaciers must keep it: the coupling does not reset the LAI in
-the jsbach restart, so they still carry their vegetation's LAI, and JSBACH stops
-with "LAI larger than maximum LAI on input" where it exceeds `laiMax_dyn`
-(`flextest_20261123` 3143, after a first version set 0 there).
+**JSBACH, veg, and optional Yasso restarts updated directly on packed `landpoint` arrays.**
+JSBACH sets `laiMax_dyn` (veg restart) and `rock_fract` (JSBACH restart) only
+on a cold start and never unlocks them after deglaciation (`update_maximum_lai`
+is commented out in `mo_phenology.f90` of echam-6.3.05p2). Glacier cells carry
+`LAI_negligible` (1e-5) and `rock_fract = 1`, so deglaciated cells could never
+grow leaves: in the T2 deglaciation runs formerly glaciated Canada and
+Scandinavia stayed about 75 % desert at 127 ka (LAI 0.1–0.3, July T2m 7–15 K
+too warm), and in `flextest_20261123` all 23 deglaciated cells had `laiMax_dyn`
+= 0 on all tiles.
+
+`set_glacial_mask_jsbach_update_restarts` now updates `restart_*_jsbach.nc`,
+`restart_*_veg.nc`, and (when present) `restart_*_yasso.nc` directly in place
+via `utils/jsbach_update_restarts.py` (replacing the Fortran `unpack`/`pack`
+and CDO tile-splitting shell pipeline):
+
+* tile layout is read from `cover_type` and `lctlib.def` instead of hard-coding
+  11 tiles, tile 1 = glacier, tile 7 = tundra, and `1 - 1e-9` (exit 79 without
+  `lctlib.def`);
+* newly glaciated cells cleanly zero `lai`, `lai_max`, `lai_layer`,
+  `veg_ratio`, `veg_ratio_max`, `LAI_previousDayMean`, `LAI_yDayMean`,
+  `LAI_sum`, `act_fpc`, `pot_fpc`, `sum_green_bio_memory`, `Cpool_*`, `boxC_*`,
+  `max_green_bio`, `fuel`, and optional Yasso `YCpool_*`/`boxYC_*`, while
+  setting `rock_fract = 1`, `bare_fpc = 1`, `desert_fpc = 1 - 2*eps`, and
+  `laiMax_dyn = 1e-5` (so `lai <= laiMax_dyn` always holds without leaving
+  old vegetation LAI on new glaciers);
+* `layer_moisture` is updated from the new init file, root-zone
+  `soil_moisture` and `rel_soil_moisture` are recomputed consistently from
+  `soil_layer_depth`/`soil_depth`/`root_depth`/`maxmoist`, and
+  `soil_ice_content` is zeroed on transitioned or soil-repaired cells;
+* `elevation` and `orography_std_dev` in the JSBACH restart are synced with the
+  new init file;
+* the updater runs even on chunks with zero glacier-mask flips so orography
+  metadata stay in sync and pre-existing ice-free cells trapped with
+  `laiMax_dyn <= 1e-4`, `rock_fract >= 1`, or newly repaired soil
+  (`old soil_depth <= 0`, `new soil_depth > 0`) are self-healed.
 
 *To reproduce the reference behaviour:* not switchable; the reference left
-`laiMax_dyn` untouched.
+`laiMax_dyn`, `rock_fract`, `soil_moisture`, and new-glacier LAI/carbon pools
+untouched.
+
+**CALNORO input grid orientation and output grid metadata.**
+`calnoro.f90` ignores NetCDF coordinate arrays and assumes `topodata.nc` is on
+a north-to-south 0.5° cell-centre grid (`xfirst = 0.25`, `yfirst = 89.75`,
+`yinc = -0.5`). Feeding CDO's south-to-north `r720x360` (`xfirst = 0`,
+`yfirst = -89.75`, `yinc = +0.5`) mirrored latitudes inside `grid_noro.f90`
+(inverting the sign of `OROTHE`/`zthe`) and shifted longitudes by 0.25°;
+`cdo -invertlat` afterwards flipped rows back without un-negating `OROTHE`, and
+`-setgrid,$RES_echam` targeted the spectral grid rather than `${RES_echam}grid`.
+`update_orography_prepare_calnoro*` now remap to the exact north-to-south grid
+`calnoro.f90` expects, and `update_orography_run_calnoro` writes
+`-setgrid,${RES_echam}grid` without `-invertlat`.
+
+**`atmosphere2pism` `elev_hi` extraction, gravity constant, and exit propagation.**
+* `ic_atm2pism_write_elev_hi` writes `${ICE_COUPLE_DIR}/elev_hi.nc` directly
+  (fixing the doubled path when `INPUT_FILE_pism` carried `usurf`, skipping
+  `-seltimestep,-1` on timeless files), and derives `elev_hi` in the no-`usurf`
+  branch with the shared `pism_surface_elevation_expr`
+  (`general/pism_helpers.functions`) so floating ice uses freeboard under
+  `orog_surface_definition: physical`. Lapse-rate log messages and docstrings
+  report `(K/m)` instead of `(K/km)`.
+* `coupling_echam2ice.functions` converts `geosp` with `9.80665` (matching
+  ECHAM/ice2echam instead of `9.81`), links optional `restart_${EXP_ID}_yasso.nc`
+  when present, and exits non-zero (80) on missing JSBACH/veg restarts.
+* `src/esm_runscripts/resubmit.py` checks the return status of `os.system` and
+  propagates non-zero failure codes instead of silently exiting 0.
 
 **Albedo on deglaciated cells.** Where `unit.24` has a glacier and the ice
 sheet has none (inside a domain), `ALB` kept the glacier value (mean 0.63 on 47
@@ -535,10 +583,9 @@ you compare against `feat/pism_coupling_clean_up_and_merge` as it stands.
 
 ## 3. Not changed
 
-* `coupling_echam2ice.functions`, `coupling_fesom2ice.functions`,
-  `general/general_helpers.functions`, `general/general_lists.functions`,
-  `general/pism_helpers.functions`, `vilma/coupling_vilma2ice.functions` are
-  byte-identical to the base branch.
+* `coupling_fesom2ice.functions`, `general/general_helpers.functions`,
+  `general/general_lists.functions`, and `vilma/coupling_vilma2ice.functions`
+  are byte-identical to the base branch.
 * `oro_update_mod: 6` → `1` is a renumbering only: the mode-6 block of
   `tmp/260821` and the mode-1 block here are identical apart from one
   commented-out line.

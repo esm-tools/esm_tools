@@ -311,7 +311,7 @@ distributed with `ESM-Tools` are organized this way. :
                     script: coupling_ice2echam.functions
                     script_dir: ${general.script_dir}/echam
                     call_function: ice2echam
-                    env_preparation: env_echam.py
+                    env_preparation: ${general.script_dir}/envs/env_awiesm.py
                     run_only: first_run_in_chunk
                     skip_chunk_number: 1
 
@@ -321,7 +321,7 @@ distributed with `ESM-Tools` are organized this way. :
                     script: coupling_echam2ice.functions
                     script_dir: ${general.script_dir}/echam
                     call_function: echam2ice
-                    env_preparation: env_echam.py
+                    env_preparation: ${general.script_dir}/envs/env_awiesm.py
                     run_only: last_run_in_chunk
                     trigger_next_run: True
 
@@ -336,7 +336,7 @@ distributed with `ESM-Tools` are organized this way. :
                     script: coupling_ice2fesom.functions
                     script_dir: ${general.script_dir}/fesom
                     call_function: ice2fesom
-                    env_preparation: env_fesom.py
+                    env_preparation: ${general.script_dir}/envs/env_awiesm.py
                     run_only: first_run_in_chunk
                     skip_chunk_number: 1
 
@@ -346,6 +346,6 @@ distributed with `ESM-Tools` are organized this way. :
                     script: coupling_fesom2ice.functions
                     script_dir: ${general.script_dir}/fesom
                     call_function: fesom2ice
-                    env_preparation: env_fesom.py
+                    env_preparation: ${general.script_dir}/envs/env_awiesm.py
                     run_only: last_run_in_chunk
                     trigger_next_run: True

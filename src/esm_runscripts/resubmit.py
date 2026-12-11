@@ -13,7 +13,16 @@ def submit(config):
     for command in config["general"]["submit_command"]:
         logger.debug(command)
     for command in config["general"]["submit_command"]:
-        os.system(command)
+        status = os.system(command)
+        if status:
+            if hasattr(os, "waitstatus_to_exitcode"):
+                code = os.waitstatus_to_exitcode(status)
+            else:
+                code = (status >> 8) if (status & 0xFF) == 0 else -(status & 0x7F)
+            logger.error(
+                f"Successor submission/execution failed with status {code}: {command}"
+            )
+            raise SystemExit(code if code > 0 else 128 - code)
     return config
 
 
@@ -111,7 +120,9 @@ def end_of_experiment_all_models(config):
                 with open(logfile, "r") as open_logfile:
                     logfile_array = open_logfile.readlines()
                     for line in logfile_array:
-                        if "# Experiment over" in line:
+                        # "# Experiment over" (old log format) or
+                        # "<time> | PROGRESS | Experiment over" (loguru)
+                        if line.rstrip().endswith("Experiment over"):
                             logger.info(f"    ...{setup_name} is done.")
                             experiment_done = True
                             break

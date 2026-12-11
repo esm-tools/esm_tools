@@ -1,85 +1,550 @@
 #!/usr/bin/ksh
 
-## @fn ice2echam() 
+# The ice domain registry has to be available to every function in this file,
+# not only to the entry point, so it is sourced here rather than inside a
+# function body.
+. ${FUNCTION_PATH}/../general/ice_domains.functions
+#
+# coupling_ice2echam.functions -- ice sheet(s) -> ECHAM6/JSBACH
+#
+# ---------------------------------------------------------------------------
+# Three stages instead of one
+# ---------------------------------------------------------------------------
+# ECHAM has exactly one orography, one glacial mask and one runoff field, but
+# there may be any number of ice domains contributing to them. The work is
+# therefore split into three stages:
+#
+#   1. ice2echam_per_domain   runs once per ice domain. It only touches
+#                             ${ICE_COUPLE_DIR} and brings that domain's
+#                             contribution onto the ECHAM grid.
+#   2. ice2echam_reduce       reduces the per-domain contributions into one
+#                             global field in ${COUPLE_DIR}.
+#   3. ice2echam_global       runs once. Everything that must not happen twice
+#                             (CALNORO, rewriting the ECHAM/JSBACH restarts,
+#                             building the OASIS runoff file) lives here.
+#
+# The dual-hemisphere version did the same split, but hard coded two
+# hemispheres and merged them by cutting a latitude band out of each field and
+# concatenating the two halves along the latitude axis (sellonlatbox + ncecat +
+# ncrcat + ncwa). That only works for exactly two domains that tile the globe
+# in latitude. Here the reduction is a field operation instead:
+#
+#   anomalies and fluxes   summed        (orography anomaly, ice discharge)
+#   masks                  maximum       (glacial mask, ice domain mask)
+#
+# Each contribution is zero outside its own footprint, so the sum/maximum is
+# exact for disjoint domains and still meaningful for overlapping ones. It
+# needs no knowledge of where a domain sits, which is what makes an arbitrary
+# number of domains possible. For a single domain the reduction is the
+# identity, so nothing changes for existing one-ice-sheet setups.
+# ---------------------------------------------------------------------------
+
+## @fn ice2echam()
 ice2echam() {
         echo "                =================================================================="
         echo "                 *** S T A R T I N G    ice2echam *** "; echo
 
         . ${FUNCTION_PATH}/../general/general_lists.functions
         . ${FUNCTION_PATH}/../general/coupling_general.functions
+        . ${FUNCTION_PATH}/../general/ice_domains.functions
 
         ISM_TO_ECHAM_update_orography=${ISM_TO_ECHAM_update_orography:-1}
         ISM_TO_ECHAM_update_glacial_mask=${ISM_TO_ECHAM_update_glacial_mask:-1}
         ISM_TO_ECHAM_update_land_runoff=${ISM_TO_ECHAM_update_land_runoff:-1}
-        HOSING_CORRECTION=${HOSING_CORRECTION:-0}
+        # Drop the prescribed unit.24 glacier mask wherever an ice domain is
+        # active, so that the ice sheets alone decide about glaciers there.
+        # Generalises the old "if DOMAIN_pism == nhem/greenland then
+        # setclonlatbox,0,0,360,0,90" special case to any set of domains.
+        ISM_TO_ECHAM_reset_glac_in_ice_domain=${ISM_TO_ECHAM_reset_glac_in_ice_domain:-1}
+
+        ice_domain_report
+
+        # A rerun of the coupling-in does not rerun the ice couple_out, which
+        # removes these: without this, a run that stops halfway would leave
+        # last attempt's links for ECHAM's prepcompute to start on.
+        ice_domain_invalidate_echam_products
 
         :> nco_stderr_ice2echam; :> cdo_stderr_ice2echam
-        
-        counter=0
-        COUNT_MAX=60
-        while [ ${counter} -lt ${COUNT_MAX} ]
-        do
-            echo "          * inside while loop "
-            if [ -f ${COUPLE_DIR}/ice_file_for_atmosphere.nc ]; then
-                break
-            fi
 
-            echo; echo "        * File ${COUPLE_DIR}/ice_file_for_atmosphere.nc not found. Waiting for 10 seconds ..."
-            sleep 10
-            counter=$((counter+1))
-        done
-        
-        read_names ice atmosphere
-        define_echam_names
-        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
-                iterative_coupling_ice_echam6_update_glacial_mask
+        # Every domain must have delivered its ice_file_for_atmosphere.nc
+        # (written by that domain's pism2atmosphere) before we may reduce.
+        if ! ice_domain_wait_for ice_file_for_atmosphere.nc 60 10; then
+                echo " !!! ice2echam: not all ice domains delivered their forcing."
+                echo " S T O P  72"
+                exit 72
         fi
+        # ... and delivered them anew, not last chunk's again
+        ice_domain_check_fresh
+
+        # Misspelt orography options stop here, before any restart or
+        # orography file is touched.
         if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
-                iterative_coupling_ice_echam6_update_orography
+                update_orography_check_options
         fi
-        if [ "$ISM_TO_ECHAM_update_land_runoff" -eq 1 ]; then
-                iterative_coupling_ice_echam6_update_land_runoff
+
+        define_echam_names
+
+        # anomalies and fluxes of the domains are added up: no overlaps
+        ice_domain_check_overlap ${RES_echam}grid
+
+        # A rerun of this coupling starts from the restarts the model wrote,
+        # not from the ones an earlier attempt already edited.
+        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                ice2echam_restore_restarts
         fi
+
+        # The high-resolution orography before this chunk, chosen once for
+        # all domains (and, at the first update, checked against the restart).
+        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                update_orography_prepare_high_res_base
+        fi
+
+        # Stage 1 -- per domain
+        ice_domain_foreach ice2echam_per_domain
+
+        # Stage 2 -- reduce the domains onto the single ECHAM fields
+        ice2echam_reduce
+
+        # Stage 3 -- global, exactly once
+        ice2echam_global
 
         echo "                 *** F I N I S H E D    ice2echam *** "
         echo "                =================================================================="
 }
 
-## @fn define_echam_names() 
-define_echam_names() { 
+## @fn ice2echam_per_domain()
+## Everything that has to be done separately for each ice domain. Reads only
+## ${ICE_COUPLE_DIR} plus the global atmosphere file, writes only
+## ${ICE_COUPLE_DIR}.
+ice2echam_per_domain() {
+        ice_domain_require_selected ice2echam_per_domain
+
+        # Variable names are a property of the ice model, not of the domain,
+        # but each domain writes its own copy of the name file.
+        read_names ice atmosphere
+
+        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                echo "                Updating glacial mask (domain ${ICE_DOMAIN})"
+                set_glacial_mask_select_field
+                set_glacial_mask_to_echam_grid
+        fi
+        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                echo "                Updating orography (domain ${ICE_DOMAIN})"
+                update_orography_to_echam_grid
+        fi
+        if [ "$ISM_TO_ECHAM_update_land_runoff" -eq 1 ]; then
+                echo "                Updating land runoff (domain ${ICE_DOMAIN})"
+                update_land_runoff_select_glacial_discharge
+                regrid_to_echam ${ICE_COUPLE_DIR}/ice_discharge.nc
+                change_lonlat ${ICE_COUPLE_DIR}/ice_discharge_${RES_echam}grid.nc $ice_mass_loss_varname
+                update_land_runoff_conserve_integral
+        fi
+}
+
+## @fn update_land_runoff_conserve_integral()
+## PER DOMAIN. The remapping to the ECHAM grid does not keep the integral of
+## the mass-loss flux (remapbil is not conservative, and remapcon2 conserves
+## true spherical areas, not PISM's projected dx*dy cells). Correct
+## ice_discharge_${RES_echam}grid.nc so that it carries exactly the mass PISM
+## lost (utils/conserve_remapped_flux.py). Also writes
+## ice_discharge.cell_area.nc (dx*dy), which the hosing correction uses.
+update_land_runoff_conserve_integral() {
+        ice_domain_require_selected update_land_runoff_conserve_integral
+        typeset _cr_nat=${ICE_COUPLE_DIR}/ice_discharge.nc
+        typeset _cr_rem=${ICE_COUPLE_DIR}/ice_discharge_${RES_echam}grid.nc
+        echo; echo "                *   keeping the integral of the mass-loss flux through the regridding (${ICE_DOMAIN})"
+        cdo -s gridarea ${_cr_rem} ${_cr_rem%.nc}.gridarea.nc 2>> cdo_stderr_ice2echam
+        if ! ( module load python3 >/dev/null 2>&1
+               python3 ${FUNCTION_PATH}/../utils/ice_cell_area.py ${_cr_nat} ${_cr_nat%.nc}.cell_area.nc \
+                       --varname ${ice_mass_loss_varname} \
+               && python3 ${FUNCTION_PATH}/../utils/conserve_remapped_flux.py \
+                       ${_cr_nat} ${_cr_nat%.nc}.cell_area.nc ${_cr_rem} ${_cr_rem%.nc}.gridarea.nc \
+                       --varname ${ice_mass_loss_varname} ); then
+                echo " !!! could not make ${_cr_rem} carry the integral of ${_cr_nat}"
+                echo " S T O P  47"
+                exit 47
+        fi
+        rm -f ${_cr_rem%.nc}.gridarea.nc
+}
+
+## @fn ice2echam_reduce()
+## Combine the per-domain contributions into the single global fields that the
+## rest of this file works on.
+ice2echam_reduce() {
+        echo
+        echo "                =================================================================="
+        echo "                 *** reducing $(ice_domain_count) ice domain(s) onto the ECHAM grid ***"
+
+        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                # Binary masks: a cell is glaciated / inside an ice domain as
+                # soon as one domain says so.
+                ice_domain_reduce ice_mask_current_${RES_echam}grid.nc \
+                        ${COUPLE_DIR}/ice_mask_current_${RES_echam}grid.nc max
+                ice_domain_reduce ice_domain_current_${RES_echam}grid.nc \
+                        ${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc max
+        fi
+        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                # Anomalies with respect to the same background field, so they
+                # add up.
+                ice_domain_reduce ice_orog_difference_${RES_echam}grid.nc \
+                        ${COUPLE_DIR}/ice_orog_difference_${RES_echam}grid.nc add
+                ice_domain_reduce ice_orog_difference_T511grid.nc \
+                        ${COUPLE_DIR}/ice_orog_difference_T511grid.nc add
+        fi
+        if [ "$ISM_TO_ECHAM_update_land_runoff" -eq 1 ]; then
+                # Mass fluxes add up.
+                ice_domain_reduce ice_discharge_${RES_echam}grid.nc \
+                        ${COUPLE_DIR}/ice_discharge_${RES_echam}grid.nc add
+        fi
+        echo "                =================================================================="
+}
+
+## @fn ice2echam_global()
+## The parts that must run exactly once, on the reduced fields.
+ice2echam_global() {
+        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                set_glacial_mask_echam_restart_file
+        fi
+        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                iterative_coupling_ice_echam6_update_orography
+        fi
+        #############
+        # LA: split "update_glacial_mask" into echam6 and jsbach parts
+        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                iterative_coupling_ice_jsbach_update_glacial_mask
+        else
+            ln -sf ${FORCING_DIR_jsbach}/jsbach.nc ${COUPLE_DIR}/latest_jsbach_init_file.nc
+        fi
+        #############
+        if [ "$ISM_TO_ECHAM_update_land_runoff" -eq 1 ]; then
+                iterative_coupling_ice_echam6_update_land_runoff
+        fi
+        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                ice2echam_mark_restarts
+        fi
+}
+
+## ---------------------------------------------------------------------------
+## Restarts edited in place
+## ---------------------------------------------------------------------------
+## With update_glacial_mask, ice2echam_global rewrites the restarts of the
+## previous chunk in place: glac in the ECHAM restart, land cover / soil /
+## phenology / orography fields in the JSBACH and veg restarts, and (when Yasso
+## is active) soil carbon pools in the yasso restart. A second run of the same
+## coupling (resubmitting the chunk after a later step failed) used to edit the
+## already edited files again, and the ECHAM backup was overwritten with the
+## edited file each time.
+##
+## Next to each edited restart <file>.nc this keeps
+##   <file>_pre_ice2echam.nc     the restart as the model wrote it (cp -p)
+##   <file>_pre_ice2echam.state  "editing" while ice2echam works on it, the
+##                               md5 of the edited file once it is done
+## and at the start of every coupling decides per restart:
+##   no saved copy yet                 first coupling: save the restart
+##   restart == saved copy             nothing was edited yet
+##   state "editing" or md5 of the     edited by an earlier ice2echam (done or
+##     restart == state                interrupted): put the saved copy back
+##   otherwise                         the model wrote this restart anew (the
+##                                     chunk was rerun): save it again
+## Not covered: a chunk rerun after an ice2echam that was interrupted while
+## editing. Its new restart is replaced by the saved copy of the old one; the
+## log names both files.
+
+## @fn ice2echam_edited_restarts()
+## The files ice2echam_global edits: the targets of the restart links.
+ice2echam_edited_restarts() {
+        for _er_link in ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc \
+                        ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc \
+                        ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc; do
+                readlink -f ${_er_link}
+        done
+        if [ -f "${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc" ]; then
+                readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc
+        fi
+}
+
+## @fn ice2echam_restore_restarts()
+## GLOBAL, before anything reads or edits the restarts. Exit 80 if a restart
+## is missing or cannot be saved or put back.
+ice2echam_restore_restarts() {
+        echo; echo "                *   Restarts edited by this coupling: starting from the model's own files"
+        # all of them first, so that a stop leaves every state file as it was
+        for _rr_file in $(ice2echam_edited_restarts); do
+                if [ ! -f "${_rr_file}" ]; then
+                        echo " !!! ice2echam: restart ${_rr_file} not found"
+                        echo " S T O P  80"
+                        exit 80
+                fi
+        done
+        for _rr_file in $(ice2echam_edited_restarts); do
+                _rr_orig=${_rr_file%.nc}_pre_ice2echam.nc
+                _rr_state=${_rr_file%.nc}_pre_ice2echam.state
+                _rr_mark=$(cat ${_rr_state} 2>/dev/null)
+                if [ ! -f "${_rr_orig}" ]; then
+                        _rr_action=save
+                        _rr_why="first coupling of this restart"
+                elif cmp -s ${_rr_file} ${_rr_orig}; then
+                        _rr_action=none
+                        _rr_why="not edited yet"
+                elif [ "${_rr_mark}" = editing ]; then
+                        _rr_action=restore
+                        _rr_why="an earlier ice2echam was interrupted while editing it"
+                elif [ -n "${_rr_mark}" ] && [ "${_rr_mark}" = "$(md5sum < ${_rr_file} | cut -d' ' -f1)" ]; then
+                        _rr_action=restore
+                        _rr_why="already edited by an earlier ice2echam"
+                else
+                        _rr_action=save
+                        _rr_why="differs from the saved copy and is not the edited file: written anew by the model"
+                fi
+                echo "                -   $(basename ${_rr_file}): ${_rr_why}"
+                case ${_rr_action} in
+                        save)
+                                if ! { cp -p ${_rr_file} ${_rr_orig}.tmp && mv ${_rr_orig}.tmp ${_rr_orig}; }; then
+                                        echo " !!! ice2echam: could not save ${_rr_file} as ${_rr_orig}"
+                                        echo " S T O P  80"
+                                        exit 80
+                                fi
+                                echo "                    saved as $(basename ${_rr_orig})"
+                                ;;
+                        restore)
+                                if ! { cp -p ${_rr_orig} ${_rr_file}.tmp && mv ${_rr_file}.tmp ${_rr_file}; }; then
+                                        echo " !!! ice2echam: could not restore ${_rr_file} from ${_rr_orig}"
+                                        echo " S T O P  80"
+                                        exit 80
+                                fi
+                                echo "                    restored from $(basename ${_rr_orig}) (the model's file of $(date -r ${_rr_orig} '+%F %T'))"
+                                ;;
+                esac
+                echo editing > ${_rr_state}
+        done
+}
+
+## @fn ice2echam_mark_restarts()
+## GLOBAL, after the last edit: record what the edited restarts look like, so
+## that the next coupling of the same chunk recognises them.
+ice2echam_mark_restarts() {
+        for _mr_file in $(ice2echam_edited_restarts); do
+                md5sum < ${_mr_file} | cut -d' ' -f1 > ${_mr_file%.nc}_pre_ice2echam.state
+        done
+}
+
+## @fn define_echam_names()
+define_echam_names() {
         echam_glacial_mask_name=glac
 }
 
-## @fn iterative_coupling_ice_echam6_update_orography() 
-iterative_coupling_ice_echam6_update_orography() { 
-        echo "                Updating orography and gravity wave drag parameterization in echam6"
-        update_orography_select_field
-        if [ "$MACHINE" == "levante" ]; then
-            hi_res_init_oro="/pool/data/ECHAM5/T511/T511_jan_surf.nc"
+## @fn update_orography_check_options()
+## Stop on a misspelt orography option instead of silently running with some
+## other behaviour.
+##   oro_regrid_method  remapcon (default) | remapbil (legacy)
+##   oro_lo_res_source  high_res (default) | restart  (legacy)
+##   oro_update_mod     1 (default, masked) | 0 (legacy)
+##   oro_ice_check      warn (default) | abort | off, with its tolerances
+## Called by ice2echam before anything is changed: an invalid oro_update_mod
+## used to be noticed only after this chunk's change had been added to the
+## high-resolution orography, and the run went on without a target file.
+update_orography_check_options() {
+        case "x${oro_update_mod:-1}" in
+            x0|x1) ;;
+            *)  echo " !!! oro_update_mod must be 0 (legacy) or 1 (masked), not >${oro_update_mod}<"
+                echo " !!!   (modes 2-7 of the old tree are gone; old 6 is the new 1, old 2 the new 0,"
+                echo " !!!    see MIGRATION.md section 4)"
+                echo " S T O P  43"; exit 43 ;;
+        esac
+        case "x${oro_ice_check:-warn}" in
+            xwarn|xabort|xoff) ;;
+            *)  echo " !!! oro_ice_check must be 'warn', 'abort' or 'off', not >${oro_ice_check}<"
+                echo " S T O P  49"; exit 49 ;;
+        esac
+        typeset _co_v
+        for _co_v in "${oro_ice_check_mean_tolerance:-50}" "${oro_ice_check_p95_tolerance:-200}" \
+                     "${oro_ice_check_min_thk:-500}"; do
+                if ! awk -v v="${_co_v}" 'BEGIN { exit !(v ~ /^[0-9]+([.][0-9]*)?$/) }'; then
+                        echo " !!! oro_ice_check_mean_tolerance, oro_ice_check_p95_tolerance and"
+                        echo " !!!   oro_ice_check_min_thk must be numbers (metres), not >${_co_v}<"
+                        echo " S T O P  49"; exit 49
+                fi
+        done
+        case "x${oro_regrid_method:-remapcon}" in
+            xremapcon|xremapbil) ;;
+            *)  echo " !!! oro_regrid_method must be 'remapcon' or 'remapbil', not >${oro_regrid_method}<"
+                echo " S T O P  49"; exit 49 ;;
+        esac
+        case "x${oro_lo_res_source:-high_res}" in
+            xhigh_res|xrestart) ;;
+            *)  echo " !!! oro_lo_res_source must be 'high_res' or 'restart', not >${oro_lo_res_source}<"
+                echo " S T O P  49"; exit 49 ;;
+        esac
+}
+
+## @fn update_orography_to_echam_grid()
+## PER DOMAIN. Bring this domain's surface height change onto the ECHAM grid
+## (and onto T511 for the high resolution sub-grid parameters), so that the
+## contributions of all domains can simply be added afterwards.
+update_orography_to_echam_grid() {
+        ice_domain_require_selected update_orography_to_echam_grid
+        update_orography_check_options
+
+        # A user supplied absolute ice orography wins over the anomaly that
+        # the ice sheet model reported. Look for it per domain first, then in
+        # the flat legacy location.
+        ice_orog_file=${ICE_COUPLE_DIR}/ice_orog.nc
+        if [ ! -f ${ice_orog_file} ] && [ -f ${COUPLE_DIR}/ice_orog.nc ]; then
+                ice_orog_file=${COUPLE_DIR}/ice_orog.nc
         fi
-        if [ -f ${hi_res_init_oro} ]
+
+        if [ ! -f ${ice_orog_file} ]; then
+            update_orography_select_field
+        fi
+
+        update_orography_set_hi_res_init_oro
+
+        # oro_regrid_method (see update_orography_check_options):
+        #   remapcon -- every ECHAM cell gets the area mean of the ice sheet
+        #               cells it overlaps. A 5 km ice grid has ~1500 cells per
+        #               T63 cell; remapbil reads only the 4 around the centre,
+        #               which put single fjords or nunataks (+-1000 m) into
+        #               OROMEA.
+        #   remapbil -- the legacy behaviour, bit for bit.
+        # Without cell corners in ice.griddes remapcon cannot run; we then
+        # fall back to remapbil and say so (as regrid_to_echam does).
+        _u2e_method=${oro_regrid_method:-remapcon}
+        if [ "x${_u2e_method}" = "xremapcon" ] \
+           && ! ice_griddes_has_corners "${ICE_COUPLE_DIR}/ice.griddes"; then
+                echo "                !   oro_regrid_method=remapcon needs cell corners in"
+                echo "                !     ${ICE_COUPLE_DIR}/ice.griddes"
+                echo "                !   which it does not carry -- using remapbil for the orography."
+                _u2e_method=remapbil
+        fi
+        echo "                -   orography change to the ECHAM grids with ${_u2e_method}"
+
+        if [ -f ${ice_orog_file} ]
         then
-            regrid_to_echam ${COUPLE_DIR}/ice_orog_difference.nc remapbil T511
-            regrid_to_echam ${COUPLE_DIR}/ice_orog_difference.nc remapbil 
+            # Absolute ice orography given: build the anomaly against the
+            # orography that ECHAM reported in the *global* exchange file.
+            for _u2e_res in ${RES_echam} T511 ; do
+                if [ "x${_u2e_method}" = "xremapcon" ]; then
+                        # Mean over the part of the ECHAM cell that the ice
+                        # grid covers (fracarea): an absolute height must not be
+                        # diluted towards 0 at the edge of the ice domain.
+                        CDO_REMAP_NORM=frac cdo -s remapcon,${_u2e_res}grid \
+                                -setgrid,${ICE_COUPLE_DIR}/ice.griddes ${ice_orog_file} \
+                                ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.nc
+                else
+                        cdo -s remapbil,${_u2e_res}grid ${ice_orog_file} \
+                                ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.nc
+                fi
+                if [ ! -s ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.nc ]; then
+                        echo " !!! could not regrid ${ice_orog_file} to ${_u2e_res} with ${_u2e_method}"
+                        echo " S T O P  47"
+                        exit 47
+                fi
+                cdo -s gtc,0 ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.nc \
+                        ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.mask.nc
+                cdo -s ifthen ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.mask.nc \
+                        ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.nc tmp
+                mv tmp ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.nc
+                # The anomaly is taken against the field it will be added to,
+                # so that field becomes the ice sheet surface where there is
+                # ice: on the ECHAM grid the orography ECHAM reported, on T511
+                # the high-resolution orography as it was before this chunk.
+                # (Taking the T63 orography remapped to T511 instead kept the
+                # PI T511 relief below T63 scale on top of the ice sheet
+                # surface: ~200 m on average, >1000 m locally, which CALNORO
+                # and GEOSP then saw.)
+                _u2e_hi=${ORO_HIGH_RES_BASE}
+                if [ "x${_u2e_res}" = "x${RES_echam}" ]; then
+                        _u2e_ref="-selname,orog ${COUPLE_DIR}/atmosphere_file_for_ice.nc"
+                elif [ -n "${_u2e_hi}" ]; then
+                        echo "                -   T511 anomaly against ${_u2e_hi}"
+                        _u2e_ref="-setgrid,T511grid -selname,oromea ${_u2e_hi}"
+                else
+                        # no high-resolution orography at all (low resolution
+                        # path): the T511 file is not used; keep the old
+                        # reference.
+                        _u2e_ref="-remapbil,${_u2e_res}grid -selname,orog ${COUPLE_DIR}/atmosphere_file_for_ice.nc"
+                fi
+                cdo -s -chname,usurf,delta_usurf -sub \
+                        ${ICE_COUPLE_DIR}/ice_orog_${_u2e_res}grid.nc \
+                        ${_u2e_ref} \
+                        ${ICE_COUPLE_DIR}/ice_orog_difference_${_u2e_res}grid.nc
+            done
+            unset _u2e_res _u2e_ref _u2e_hi
+        else
+            # Anomaly: normalise by the full ECHAM cell area (destarea), i.e.
+            # the part of a cell outside the ice domain counts as "no change".
+            # With fracarea a cell that the domain only grazes would get the
+            # full change of the few ice cells inside it. (No effect on
+            # remapbil.) cdo 2 accepts only "dest"/"frac" here; the spelled-out
+            # "destarea" used before was ignored with a warning, so fracarea
+            # was used.
+            _u2e_norm=${CDO_REMAP_NORM-unset}
+            export CDO_REMAP_NORM=dest
+            if [ -f "${hi_res_init_oro}" ]; then
+                regrid_to_echam ${ICE_COUPLE_DIR}/ice_orog_difference.nc ${_u2e_method} T511
+            fi
+            regrid_to_echam ${ICE_COUPLE_DIR}/ice_orog_difference.nc ${_u2e_method}
+            if [ "x${_u2e_norm}" = "xunset" ]; then
+                unset CDO_REMAP_NORM
+            else
+                export CDO_REMAP_NORM=${_u2e_norm}
+            fi
+            unset _u2e_norm
+        fi
+        unset _u2e_method
+
+        # Normalise the per-domain anomalies before they are added up: same
+        # variable name, no missing values, no time axis, lat/lon order. The
+        # original code did this inside update_orography_apply_orography_anomaly,
+        # which now sees an already reduced field.
+        for _u2e_file in ${ICE_COUPLE_DIR}/ice_orog_difference_${RES_echam}grid.nc \
+                         ${ICE_COUPLE_DIR}/ice_orog_difference_T511grid.nc ; do
+                [ -f ${_u2e_file} ] || continue
+                if ncdump -h ${_u2e_file} | grep -q "${ice_orography_difference_name}"; then
+                        ncrename -v ${ice_orography_difference_name},oromea ${_u2e_file}
+                fi
+                cdo --reduce_dim -s -timmean -setmisstoc,0 ${_u2e_file} tmp; mv tmp ${_u2e_file}
+                change_lonlat ${_u2e_file} oromea
+        done
+        unset _u2e_file
+        unset ice_orog_file
+}
+
+## @fn iterative_coupling_ice_echam6_update_orography()
+## GLOBAL. Works on the already reduced orography anomaly.
+iterative_coupling_ice_echam6_update_orography() {
+        update_orography_set_hi_res_init_oro
+
+        # Use the high resolution (T511) path whenever the reduced T511 anomaly
+        # exists and there is a high resolution background to add it to --
+        # either the reference orography or the file carried over from the
+        # previous chunk.
+        if [ -f ${COUPLE_DIR}/ice_orog_difference_T511grid.nc ] \
+           && { [ -f "${hi_res_init_oro}" ] \
+                || [ -f ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc ]; }
+        then
             update_orography_apply_orography_anomaly_high_res
             update_orography_prepare_calnoro_high_res
-        else 
-            regrid_to_echam ${COUPLE_DIR}/ice_orog_difference.nc remapbil 
+        else
             update_orography_apply_orography_anomaly
             update_orography_prepare_calnoro
         fi
         update_orography_run_calnoro
-        update_orography_generate_target_orography_file
+        if ! update_orography_generate_target_orography_file; then
+                # Do not switch on lupdate_orog with a target file that was not
+                # written: the run would go on with the old orography while the
+                # high-resolution file already carries this chunk's change.
+                echo " !!! ice2echam: the target orography file could not be built"
+                echo " S T O P  42"
+                exit 42
+        fi
+        update_orography_check_against_ice
         #set_in_jsbach_restart_file elevation ${COUPLE_DIR}/target_orography_echam6_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc OROMEA unpack
         update_orography_set_namelist_modifications_next_echam_run
         echo; echo "                 ...done."; echo
 }
 
-## @fn iterative_coupling_ice_echam6_update_glacial_mask() 
-iterative_coupling_ice_echam6_update_glacial_mask() { 
-        echo "                Updating Glacial Mask in echam6"
-        set_glacial_mask_select_field
-        set_glacial_mask_echam_restart_file $ifile
+iterative_coupling_ice_jsbach_update_glacial_mask() {
         if [ -d ${COUPLE_DIR}/jsbach_init_file_modifications ]; then
                 rm -rf ${COUPLE_DIR}/jsbach_init_file_modifications
         fi
@@ -90,23 +555,15 @@ iterative_coupling_ice_echam6_update_glacial_mask() {
         set_glacial_mask_jsbach_update_init_file
         cd $here
         rm -rf ${COUPLE_DIR}/jsbach_init_file_modifications
-        set_glacial_mask_jsbach_update_restart_jsbach
-        set_glacial_mask_jsbach_update_restart_veg
+        set_glacial_mask_jsbach_update_restarts
         echo; echo "                 ...done."; echo
 }
 
-## @fn iterative_coupling_ice_echam6_update_land_runoff() 
-iterative_coupling_ice_echam6_update_land_runoff() { 
+## @fn iterative_coupling_ice_echam6_update_land_runoff()
+## GLOBAL. Works on the already reduced discharge field.
+iterative_coupling_ice_echam6_update_land_runoff() {
         echo "                Setting Glacial Runoff for incorporation in HD-Model via oasis3-mct"
-        update_land_runoff_select_glacial_discharge
-        regrid_to_echam ${COUPLE_DIR}/ice_discharge.nc
         update_land_runoff_fill_missing
-        if [ "x${HOSING_CORRECTION}" == "x1" ]; then
-            echo; echo "            * Correcting freshwater input by hosing "
-            distribute_total_discharge_over_ocean
-        else
-            echo; echo "            * NOT correcting freshwater input by hosing "
-        fi
         update_land_runoff_prepare_for_oasis
         update_land_runoff_set_namcouple_override
         update_land_runoff_set_namelist_modifications_next_echam_run
@@ -114,106 +571,596 @@ iterative_coupling_ice_echam6_update_land_runoff() {
         echo; echo "                 ...done."; echo
 }
 
-## @fn update_orography_select_field() 
+## @fn update_orography_select_field()
+## PER DOMAIN.
 update_orography_select_field() {
-        echo; echo "                *   selecting orography difference over ice run"
+        ice_domain_require_selected update_orography_select_field
+        echo; echo "                *   selecting orography difference over ice run (${ICE_DOMAIN})"
         cdo -s selvar,${ice_orography_difference_name} \
-                ${COUPLE_DIR}/ice_file_for_atmosphere.nc \
-                ${COUPLE_DIR}/ice_orog_difference.nc
-        rmlist="$rmlist ${COUPLE_DIR}/ice_orog_difference.nc"
+                ${ICE_COUPLE_DIR}/ice_file_for_atmosphere.nc \
+                ${ICE_COUPLE_DIR}/ice_orog_difference.nc
+        rmlist="$rmlist ${ICE_COUPLE_DIR}/ice_orog_difference.nc"
 }
 
-update_orography_from_martins_script() {
-cdo -L -remapbil,${RES_echam}grid /
-            ${COUPLE_DIR}/ice_orog_difference_T511grid.nc / 
-            ${COUPLE_DIR}/ice_orog_difference_${RES_echam}grid.nc
-#cdo -L -setmisstoc,0. -ifthen slf.nc ${COUPLE_DIR}/ice_orog_difference_${RES_echam}grid.nc dummy.nc
-#mv dummy.nc ${COUPLE_DIR}/ice_orog_difference_${RES_echam}grid.nc
-ECHAM_g=9.80665
-if [ -L ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc ]; then
-        rfile=$(readlink ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc)
-else
-        rfile=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc
-fi
-cdo -L -sp2gp -gp2sp -add -selvar,GEOSP ${rfile} -mulc,${ECHAM_g} /
-        ${COUPLE_DIR}/ice_orog_difference_${RES_echam}grid.nc /
-        ${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc
-mv geosp.nc ${output_dir}/input/echam6/GEOSP_${paleo_time}_${RES_echam}.nc
+## @fn update_orography_lo_res_reference()
+## GLOBAL. Picks the ECHAM-grid orography that belongs to the high-resolution
+## reference ${hi_res_init_oro}, and checks that the two describe the same
+## (present-day) surface. Sets
+##     oro_lo_ref        file whose OROMEA is the ECHAM-grid reference
+##     oro_lo_ref_grid   its grid description (cdo griddes), written to oro_lo_ref_grid.txt
+##
+## Why this exists. The high-resolution orography
+## ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc is
+## "${hi_res_init_oro} (PI T511) + every ice-sheet change", i.e. an absolute
+## surface. Two places turn it into ECHAM-grid quantities by pairing the T511
+## reference with an ECHAM-grid reference:
+##     update_orography_lo_res_from_high_res:
+##         OROMEA = REF_lo + remapcon(HIGH - REF_hi)
+##     update_orography_init_high_res_reference:
+##         A_lo   = restart OROMEA - REF_lo   (compared with HIGH_cand - REF_hi)
+## Both are only right if REF_lo is the same surface as REF_hi, averaged to
+## the ECHAM grid. REF_lo used to be hard-wired to ${INIT_DIR_echam}/unit.24.
+## In a paleo setup unit.24 comes from a glacial tarfile (e.g. LGM_glac1d) and
+## already carries the glacial ice sheets, so the ice sheet was counted twice:
+## OROMEA = glacial unit.24 + (PISM surface - PI). Found in 140k_eq_smallLIS
+## (2026-11-14): over the Laurentide OROMEA was 3794 m against a PISM surface
+## of 2016 m (GEOSP 1960 m), +300 m over Eurasia, +160 m over Greenland.
+## Through elev_lo (oro_update_var: OROMEA) the dEBM air temperature on the ice
+## was ~9 K too warm, and the A_lo check aborted 140k_eq_v3 with a 925 m
+## "mismatch" that was mostly this double count.
+##
+## Choice:  echam.oro_lo_res_reference_file  (default: ${INIT_DIR_echam}/unit.24)
+##   For a paleo setup with glacial unit.24 set it to the present-day jan_surf
+##   of the same resolution, e.g. for T63:
+##       /pool/data/ECHAM6/input/r0007/T63/T63GR15_jan_surf.nc
+##   (same grid as unit.24; its coastline is the present-day one, which is
+##   right: HIGH - REF_hi is then the full change since present day, exposed
+##   shelves included).
+##
+## Check:   echam.oro_lo_res_reference_check  abort (default) | warn | off
+##   On the glacier cells of REF_lo (GLAC > 0.5), compare REF_lo OROMEA with
+##   remapcon(REF_hi OROMEA). A present-day pair agrees there apart from
+##   resolution effects at steep margins: pi_ctl/greenland_only unit.24 vs
+##   PI T511 differs by > 500 m on 10 of 2031 glacier cells (0.5 %). The
+##   LGM_glac1d unit.24 differs on 1305 of 3292 (40 %). More than
+##   echam.oro_lo_res_reference_max_frac (default 0.05) of the glacier cells
+##   above 500 m means REF_lo carries ice that REF_hi does not:
+##       abort -> diagnostics and S T O P 49 (set oro_lo_res_reference_file,
+##                or oro_lo_res_source: restart for the legacy OROMEA path)
+##       warn  -> go on with REF_lo anyway
+##       off   -> no check
+##   The result is cached in ${COUPLE_DIR}/oro_lo_res_reference.checked, so the
+##   remapping is done once per experiment and reference pair.
+update_orography_lo_res_reference() {
+        typeset _lr_file=${oro_lo_res_reference_file:-${INIT_DIR_echam}/unit.24}
+        typeset _lr_check=${oro_lo_res_reference_check:-abort}
+        typeset _lr_frac=${oro_lo_res_reference_max_frac:-0.05}
+        typeset _lr_stamp=${COUPLE_DIR}/oro_lo_res_reference.checked
+        typeset _lr_key _lr_n _lr_bad _lr_f
+        oro_lo_ref=${_lr_file}
+        oro_lo_ref_grid=oro_lo_ref_grid.txt
+
+        for _lr_f in "${_lr_file}" "${hi_res_init_oro}"; do
+                if [ -z "${_lr_f}" ] || [ ! -f "${_lr_f}" ]; then
+                        echo " !!! update_orography_lo_res_reference: missing file >${_lr_f}<"
+                        echo " S T O P  49"
+                        exit 49
+                fi
+        done
+        case "x${_lr_check}" in
+            xabort|xwarn|xoff) ;;
+            *)  echo " !!! oro_lo_res_reference_check must be 'abort', 'warn' or 'off', not >${_lr_check}<"
+                echo " S T O P  49"; exit 49 ;;
+        esac
+        cdo -s griddes -selname,OROMEA ${_lr_file} > ${oro_lo_ref_grid} 2>>cdo_stderr_ice2echam
+        echo "                -   ECHAM-grid orography reference: ${_lr_file}"
+
+        [[ "x${_lr_check}" == "xoff" ]] && return 0
+        _lr_key="$(readlink -f ${_lr_file}) $(readlink -f ${hi_res_init_oro}) ${_lr_frac}"
+        if [[ -f ${_lr_stamp} ]] && [[ "$(head -1 ${_lr_stamp})" == "${_lr_key}" ]]; then
+                echo "                -   reference pair already checked: $(tail -1 ${_lr_stamp})"
+                return 0
+        fi
+        if ! ncdump -h ${_lr_file} | grep -q '[[:space:]]GLAC('; then
+                echo "                -   WARNING: ${_lr_file} has no GLAC field; reference check skipped"
+                return 0
+        fi
+        # glacier cells of REF_lo, and those where REF_lo is > 500 m off the
+        # area mean of REF_hi
+        cdo -s -remapcon,${oro_lo_ref_grid} -setgrid,T511grid -selname,OROMEA ${hi_res_init_oro} \
+                lr_hi_on_lo.nc 2>>cdo_stderr_ice2echam
+        cdo -s -gtc,0.5 -selname,GLAC ${_lr_file} lr_glac.nc 2>>cdo_stderr_ice2echam
+        _lr_n=$(cdo -s output -fldsum lr_glac.nc 2>>cdo_stderr_ice2echam | tr -d ' ')
+        _lr_bad=$(cdo -s output -fldsum -mul lr_glac.nc -gtc,500 -abs \
+                        -sub -setgrid,${oro_lo_ref_grid} -selname,OROMEA ${_lr_file} lr_hi_on_lo.nc \
+                  2>>cdo_stderr_ice2echam | tr -d ' ')
+        rm -f lr_hi_on_lo.nc lr_glac.nc
+        if [[ -z "${_lr_n}" ]] || [[ -z "${_lr_bad}" ]]; then
+                echo " !!! update_orography_lo_res_reference: could not compare ${_lr_file} with ${hi_res_init_oro} (see cdo_stderr_ice2echam)"
+                echo " S T O P  49"
+                exit 49
+        fi
+        echo "                -   glacier cells of the reference > 500 m off remapcon(${hi_res_init_oro}): ${_lr_bad} of ${_lr_n} (limit: fraction ${_lr_frac})"
+        if awk -v b="${_lr_bad}" -v n="${_lr_n}" -v f="${_lr_frac}" 'BEGIN { exit !(n + 0 > 0 && b / n > f + 0) }'; then
+                if [[ "x${_lr_check}" == "xwarn" ]]; then
+                        echo "                -   WARNING: the ECHAM-grid reference looks like it carries glacial ice"
+                        echo "                -   WARNING: (oro_lo_res_reference_check=warn) -- OROMEA will count that ice twice"
+                else
+                        echo ""
+                        echo " !!! The ECHAM-grid orography reference"
+                        echo " !!!   ${_lr_file}"
+                        echo " !!! does not describe the same surface as the high-resolution reference"
+                        echo " !!!   ${hi_res_init_oro}"
+                        echo " !!! on ${_lr_bad} of its ${_lr_n} glacier cells (> 500 m apart). It most likely"
+                        echo " !!! comes from a glacial tarfile and already contains the paleo ice sheets;"
+                        echo " !!! OROMEA would then count the ice twice (unit.24 ice + ice-sheet change)."
+                        echo " !!! Set, under echam:,"
+                        echo " !!!   oro_lo_res_reference_file: <present-day jan_surf of this resolution>"
+                        echo " !!!     (T63: /pool/data/ECHAM6/input/r0007/T63/T63GR15_jan_surf.nc)"
+                        echo " !!! or oro_lo_res_source: restart (legacy OROMEA path; the A_lo check of"
+                        echo " !!! update_orography_init_high_res_reference still needs a consistent pair),"
+                        echo " !!! or, if you know what you are doing, oro_lo_res_reference_check: warn."
+                        echo " S T O P  49"
+                        exit 49
+                fi
+        fi
+        printf '%s\n%s\n' "${_lr_key}" "${_lr_bad} of ${_lr_n} glacier cells > 500 m off" > ${_lr_stamp}
 }
 
-update_oromea_from_martins_script() {
-ofile=${COUPLE_DIR}/target_orography_echam6_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc
+## @fn update_orography_init_high_res_reference()
+## GLOBAL. Starting T511 orography (variable `oromea`) for the case that
+## ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc does not exist
+## yet, i.e. on the first orography update of an experiment.
+##
+## That file accumulates every ice-sheet surface-height increment and feeds
+## GEOSP (and, through CALNORO, the sub-grid parameters), while OROMEA is
+## accumulated in the ECHAM restart. The old code always started it from the
+## PI T511 field. For an experiment branched from a coupled parent this reset
+## GEOSP to PI while OROMEA kept the parent's ice sheet -- a permanent
+## GEOSP/OROMEA mismatch (~240 m in pi_spinup_3rd_cont_mid, ~900 m mean and
+## >2 km locally in ssp585_1x1_to_ssp460).
+##
+## The candidate start is echam.oro_hi_res_parent_file if set (the parent's
+## high-res file from the branch year), else ${hi_res_init_oro} (PI T511).
+## It is accepted only if its anomaly against PI T511 matches the restart's
+## anomaly against the ECHAM-grid reference REF_lo (update_orography_lo_res_reference;
+## unit.24 unless echam.oro_lo_res_reference_file is set -- with a glacial
+## unit.24 the old A_lo was "restart - glacial ice" and the check meaningless):
+##
+##     A_hi = remapnn_T63(candidate) - remapnn_T63(PI T511)
+##     A_lo = restart oromea         - REF_lo OROMEA
+##     mismatch = mean |A_hi - A_lo| over cells where |A_hi| or |A_lo| > 1 m
+##
+## mismatch <= echam.oro_hi_res_tolerance (default 100 m) -> use the candidate
+## (a PI start from a PI restart has no such cells and always passes).
+## Otherwise echam.oro_hi_res_on_mismatch decides:
+##     abort (default) -> diagnostics and stop
+##     reconstruct     -> PI T511 + bilinear T511 remap of A_lo, everywhere
+##                        (glacial ice on today's shelves included), clipped at 0 m
+##     ignore          -> use the candidate anyway, with a warning
+##
+## Reference values (Greenland, T63): consistent branch 34 m; parent file of
+## the wrong year 477 m; PI start of a branched run 704 m.
+## Paleo (140k_eq_v2 restart 3300, LGM_glac1d unit.24, present-day REF_lo):
+## PI T511 start 317 m (a fresh paleo run always stops here unless it gets a
+## paleo high-res file or reconstruct); the run's own high-res file 127 m,
+## legacy OROMEA regridding errors of the old coupling tree.
+##
+## @param $1 output file (T511, variable `oromea`)
+update_orography_init_high_res_reference() {
+        _hro_out=$1
+        _hro_mode=${oro_hi_res_on_mismatch:-abort}
+        _hro_tol=${oro_hi_res_tolerance:-100}
+        update_orography_lo_res_reference
+        _hro_pi_ref=${oro_lo_ref}
+        _hro_cand=${oro_hi_res_parent_file:-${hi_res_init_oro}}
+        if [ -L ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc ]; then
+                _hro_rfile=$(readlink ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc)
+        else
+                _hro_rfile=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc
+        fi
 
-cdo -L -remapnn,r720x360 -setgrid,T511grid -selvar,OROMEA ${hi_res_init_oro} oromea_pi_r720x360.nc
-cdo -L -remapnn,r720x360 ${COUPLE_DIR}/ice_orog_difference_T511grid.nc anom_topo_r720x360.nc
-#cdo -L -setmisstoc,0. -ifthen -remapnn,r720x360grid slf.nc anom_topo_r720x360.nc dummy.nc
-#mv dummy.nc anom_topo_r720x360.nc
-cdo -L -add oromea_pi_r720x360.nc anom_topo_r720x360.nc oromea_r720x360.nc
-cdo -L -mul oromea_r720x360.nc -gtc,0. oromea_r720x360.nc dummy.nc; mv dummy.nc oromea_r720x360.nc
-CALNORO_RES=${echam_res:1:3}                       # use defined ECHAM6 grid resolution for calnoro
-cp oromea_r720x360.nc topodata.nc
-echo ${CALNORO_RES} | ${calnoro_dir}/calnoro
-cdo -L -s -f nc -setgrid,${echam_res}grid -invertlat sso_par_fil.srv calnoro_output.nc
-cdo -L -chvar,var51,OROMEA,var52,OROSTD,var53,OROSIG,var54,OROGAM,var55,OROTHE,var56,OROPIC,var57,OROVAL calnoro_output.nc ${ofile}
-cdo -L -mul -selvar,OROMEA ${ofile} -gtc,0. -selvar,OROMEA ${ofile} oromea.tmp
-# save geosp and oro-xxx in different files. why oromea from original file @PG?
-cdo -L -replace ${ofile} oromea.tmp dummy.nc; mv dummy.nc ${ofile}
-rm oromea.tmp
-rm oromea_pi_r720x360.nc anom_topo_r720x360.nc oromea_r720x360.nc topodata.nc sso_par_fil.srv calnoro_output.nc
+        echo "                -   no accumulated high-res orography in ${COUPLE_DIR}"
+        echo "                -   candidate start: ${_hro_cand}"
+
+        for _hro_f in "${_hro_cand}" "${hi_res_init_oro}" "${_hro_rfile}" "${_hro_pi_ref}"; do
+                if [[ ! -f "${_hro_f}" ]]; then
+                        echo " !!! update_orography_init_high_res_reference: missing file >${_hro_f}<"
+                        echo " S T O P  48"
+                        exit 48
+                fi
+        done
+
+        # candidate as `oromea`; the parent file already uses that name
+        if ncdump -h "${_hro_cand}" | grep -q '[[:space:]]oromea('; then
+                ncks -O -v oromea "${_hro_cand}" hro_cand.nc 2>> nco_stderr_ice2echam
+        else
+                ncks -O -v OROMEA "${_hro_cand}" hro_cand.nc 2>> nco_stderr_ice2echam \
+                        && ncrename -v OROMEA,oromea hro_cand.nc 2>> nco_stderr_ice2echam
+        fi
+
+        # A_hi and A_lo on the ECHAM grid. ncks drops the CDI grid, so the T511
+        # files get T511grid and the restart gets the grid of unit.24.
+        cdo -s griddes -selname,OROMEA ${_hro_pi_ref} > hro_grid.txt 2>> cdo_stderr_ice2echam
+        cdo -s --reduce_dim -sub \
+                -remapnn,hro_grid.txt -setgrid,T511grid -seltimestep,1 hro_cand.nc \
+                -remapnn,hro_grid.txt -setgrid,T511grid -chname,OROMEA,oromea -selname,OROMEA ${hi_res_init_oro} \
+                hro_a_hi.nc 2>> cdo_stderr_ice2echam
+        ncks -O -v oromea ${_hro_rfile} hro_restart.nc 2>> nco_stderr_ice2echam
+        cdo -s -sub -setgrid,hro_grid.txt hro_restart.nc \
+                -chname,OROMEA,oromea -selname,OROMEA ${_hro_pi_ref} \
+                hro_a_lo.nc 2>> cdo_stderr_ice2echam
+        cdo -s -gtc,0 -add -gtc,1 -abs hro_a_hi.nc -gtc,1 -abs hro_a_lo.nc hro_mask.nc 2>> cdo_stderr_ice2echam
+        _hro_n=$(cdo -s output -fldsum hro_mask.nc 2>> cdo_stderr_ice2echam | tr -d ' ')
+        _hro_mis=$(cdo -s output -fldmean -ifthen hro_mask.nc -abs -sub hro_a_hi.nc hro_a_lo.nc 2>> cdo_stderr_ice2echam | tr -d ' ')
+        if [[ -z "${_hro_n}" ]]; then
+                echo " !!! could not compare ${_hro_cand} with the restart orography ${_hro_rfile} (see cdo_stderr_ice2echam)"
+                echo " S T O P  48"
+                exit 48
+        fi
+        # an all-masked fldmean prints a missing value; no anomaly cells means no mismatch
+        if awk -v n="${_hro_n}" 'BEGIN { exit !(n + 0 == 0) }'; then
+                _hro_mis=0
+        fi
+        echo "                -   anomaly mismatch candidate vs restart: ${_hro_mis} m over ${_hro_n} cells (tolerance ${_hro_tol} m)"
+
+        if awk -v m="${_hro_mis}" -v t="${_hro_tol}" 'BEGIN { exit !(m + 0 <= t + 0) }'; then
+                echo "                -   consistent; starting high-res orography from ${_hro_cand}"
+                mv hro_cand.nc ${_hro_out}
+        else
+                case ${_hro_mode} in
+                reconstruct)
+                        # Everywhere, not only on land: A_lo is 0 wherever restart and
+                        # REF_lo are both ocean, and a land mask cut off glacial ice on
+                        # today's ocean (Hudson Bay under the Laurentide, exposed
+                        # shelves; 140k: 853 T63 cells with > 100 m of ice there).
+                        echo "                -   WARNING: ${_hro_cand} does not match the restart orography;"
+                        echo "                -            reconstructing PI T511 + remapbil_T511(restart oromea - ${_hro_pi_ref} OROMEA)"
+                        rm -f ${_hro_out}
+                        cdo -s -maxc,0 -add \
+                                -setgrid,T511grid -chname,OROMEA,oromea -selname,OROMEA ${hi_res_init_oro} \
+                                -remapbil,T511grid hro_a_lo.nc \
+                                ${_hro_out} 2>> cdo_stderr_ice2echam
+                        if [[ ! -s ${_hro_out} ]]; then
+                                echo " !!! reconstruction of the high-res orography failed (see cdo_stderr_ice2echam)"
+                                echo " S T O P  48"
+                                exit 48
+                        fi
+                        ;;
+                ignore)
+                        echo "                -   WARNING: oro_hi_res_on_mismatch=ignore -> starting from ${_hro_cand} anyway;"
+                        echo "                -   WARNING: GEOSP will be offset from OROMEA by about ${_hro_mis} m over the ice"
+                        mv hro_cand.nc ${_hro_out}
+                        ;;
+                *)
+                        echo ""
+                        echo " !!! The high-res orography would start from"
+                        echo " !!!   ${_hro_cand}"
+                        echo " !!! but that does not match the ECHAM restart orography"
+                        echo " !!!   ${_hro_rfile}"
+                        echo " !!! (mean anomaly mismatch ${_hro_mis} m over ${_hro_n} cells > ${_hro_tol} m)."
+                        echo " !!! GEOSP would then describe a different ice sheet than OROMEA."
+                        echo " !!! Set one of these under echam: in the runscript:"
+                        echo " !!!   oro_hi_res_parent_file: <parent couple dir>/echam6_new_orography_before_calnoro_high_res.nc"
+                        echo " !!!                           (the parent's file from the branch year)"
+                        echo " !!!   oro_hi_res_on_mismatch: reconstruct   (rebuild from the restart oromea anomaly)"
+                        echo " !!!   oro_hi_res_on_mismatch: ignore        (start from the candidate anyway; inconsistent)"
+                        echo " !!! Paleo runs: a fresh experiment always lands here when it starts from"
+                        echo " !!! PI T511 -- the restart carries the glacial ice sheets, PI T511 does not."
+                        echo " !!! Give the parent's high-res file as oro_hi_res_parent_file (checked here;"
+                        echo " !!! a copy placed in couple/ by hand is not), or use reconstruct."
+                        echo " !!! Parents run with the old coupling tree carry ~130 m of"
+                        echo " !!! OROMEA regridding error; for them raise oro_hi_res_tolerance (e.g. 150)."
+                        echo " S T O P  48"
+                        rm -f hro_cand.nc hro_grid.txt hro_a_hi.nc hro_restart.nc hro_a_lo.nc hro_mask.nc
+                        exit 48
+                        ;;
+                esac
+        fi
+        rm -f hro_cand.nc hro_grid.txt hro_a_hi.nc hro_restart.nc hro_a_lo.nc hro_mask.nc
+        unset _hro_out _hro_mode _hro_tol _hro_pi_ref _hro_cand _hro_rfile _hro_f _hro_n _hro_mis
 }
 
+## @fn update_orography_set_hi_res_init_oro()
+## Sets hi_res_init_oro, the reference T511 orography (variable OROMEA) that
+## the high-resolution orography path adds the ice sheet changes to. The only
+## place that decides it; every orography step calls this.
+##
+##   echam.oro_high_res_reference_file  (ORO_HIGH_RES_REFERENCE_FILE)
+##       a file   use it; stops with exit 48 if it does not exist
+##       none     no high-resolution reference: the low-resolution path
+##       unset    the old defaults, which exist on levante only:
+##                  paleo_time eot  /work/ab0246/a270124/for_hanna/EOT.high_res_oromea.T511.nc
+##                  paleo_time omt  none
+##                  otherwise       /pool/data/ECHAM5/T511/T511_jan_surf.nc
+##                on any other machine: none, with a note
+update_orography_set_hi_res_init_oro() {
+        typeset _ref=${ORO_HIGH_RES_REFERENCE_FILE:-}
+        if [ -z "${_ref}" ]; then
+                if [ "$MACHINE" == "levante" ]; then
+                        case "$paleo_time" in
+                                eot) _ref=/work/ab0246/a270124/for_hanna/EOT.high_res_oromea.T511.nc ;;
+                                omt) _ref=none ;;
+                                *)   _ref=/pool/data/ECHAM5/T511/T511_jan_surf.nc ;;
+                        esac
+                else
+                        _ref=none
+                        if [ "x${_hi_res_init_oro_said}" != "x1" ]; then
+                                echo "                -   no default T511 reference orography on ${MACHINE}: low-resolution"
+                                echo "                    orography path (set echam.oro_high_res_reference_file to use T511)"
+                                _hi_res_init_oro_said=1
+                        fi
+                fi
+        fi
+        case "${_ref}" in
+                none|NONE)
+                        hi_res_init_oro=""
+                        ;;
+                *)
+                        if [ ! -f "${_ref}" ]; then
+                                echo " !!! T511 reference orography not found: ${_ref}"
+                                echo " !!! (echam.oro_high_res_reference_file, or the default for paleo_time=${paleo_time} on ${MACHINE};"
+                                echo " !!!  'none' runs the low-resolution orography path instead)"
+                                echo " S T O P  48"
+                                exit 48
+                        fi
+                        hi_res_init_oro=${_ref}
+                        ;;
+        esac
+}
 
-## @fn update_orography_apply_orography_anomaly_high_res() 
+## @fn update_orography_prepare_high_res_base()
+## GLOBAL, once per coupling, before the per-domain stage. Sets
+## ORO_HIGH_RES_BASE to the high-resolution orography as it was before this
+## chunk's ice sheet change: the field this chunk's change is taken against
+## (absolute surface, update_orography_to_echam_grid) and added to
+## (update_orography_apply_orography_anomaly_high_res).
+##
+## echam6_new_orography_before_calnoro_high_res.nc accumulates: every update
+## adds the chunk's change. Next to it:
+##   ...high_res.chunk            which chunk was applied last (CHUNK_START_DATE_echam)
+##   ...high_res.before_chunk.nc  the state before that chunk
+##   ...high_res.start.nc         the state before the very first update
+##
+##   normal update:     ...high_res.nc
+##   same chunk again:  ...high_res.before_chunk.nc (or .start.nc for the first
+##                      update), so a crash or manual resubmission does not
+##                      add the change twice
+##   first update:      ...high_res.start.nc, chosen here once by
+##                      update_orography_init_high_res_reference (the parent's
+##                      file or PI T511, checked against the restart; may stop
+##                      with exit 48). Choosing it before the per-domain stage
+##                      lets the first coupling's absolute ice sheet surface be
+##                      taken against it, so it lands exactly.
+## Empty when there is no high-resolution orography to work with.
+update_orography_prepare_high_res_base() {
+        typeset _pb_f=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
+        typeset _pb_chunk=${_pb_f%.nc}.chunk _pb_before=${_pb_f%.nc}.before_chunk.nc _pb_start=${_pb_f%.nc}.start.nc
+        ORO_HIGH_RES_BASE=""
+        update_orography_set_hi_res_init_oro
+        if [[ -f ${_pb_chunk} ]] && [[ "$(cat ${_pb_chunk})" == "${CHUNK_START_DATE_echam}" ]]; then
+                echo "                -   this chunk (${CHUNK_START_DATE_echam}) was applied before:"
+                echo "                -   starting again from the orography before it, not adding the change twice"
+                if [[ -f ${_pb_before} ]]; then
+                        ORO_HIGH_RES_BASE=${_pb_before}
+                elif [[ -f ${_pb_start} ]]; then
+                        ORO_HIGH_RES_BASE=${_pb_start}
+                fi
+        elif [[ -f ${_pb_f} ]]; then
+                ORO_HIGH_RES_BASE=${_pb_f}
+        fi
+        if [[ -z "${ORO_HIGH_RES_BASE}" ]] && [[ -f "${hi_res_init_oro}" ]]; then
+                rm -f ${_pb_before}
+                update_orography_init_high_res_reference ${_pb_start}
+                ORO_HIGH_RES_BASE=${_pb_start}
+        fi
+        echo "                -   high-resolution orography before this chunk: ${ORO_HIGH_RES_BASE:-none}"
+}
+
+## @fn update_orography_apply_orography_anomaly_high_res()
+## GLOBAL. $ifile is the anomaly summed over all ice domains; it already
+## carries the name "oromea", has no missing values and no time axis
+## (see update_orography_to_echam_grid). Adds it to the high-resolution
+## orography from before this chunk, ${ORO_HIGH_RES_BASE}
+## (see update_orography_prepare_high_res_base).
 update_orography_apply_orography_anomaly_high_res() {
         echo; echo "                *   applying surface height changes to high-resolution echam topography"
         ifile=${COUPLE_DIR}/ice_orog_difference_T511grid.nc
         ofile=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
-        ncrename -v ${ice_orography_difference_name},oromea $ifile
-        cdo -s -setmisstoc,0 $ifile tmp; mv tmp $ifile
-        if [[ -f ${ofile} ]]
-        then
-            rfile=${ofile}
-            ncks -O -v oromea $rfile tmp_oromea
-        else
-            rfile=${hi_res_init_oro}
-            ncks -O -v OROMEA $rfile tmp_oromea
-            ncrename -v OROMEA,oromea tmp_oromea
-        fi
-        change_lonlat $ifile oromea
-        # LA: need to backup echam6_new_orography_before_calnoro!!!
-        ncbo -O --operation=add $ifile tmp_oromea $ofile 2>> nco_stderr_ice2echam
+        typeset _ah_chunk=${ofile%.nc}.chunk _ah_before=${ofile%.nc}.before_chunk.nc
+        typeset _ah_base=${ORO_HIGH_RES_BASE}
 
-        update_orography_apply_orography_anomaly
+        if [[ -z "${_ah_base}" ]] || [[ ! -f "${_ah_base}" ]]; then
+            echo " !!! no high-resolution orography to add the change to (ORO_HIGH_RES_BASE=>${_ah_base}<)"
+            echo " S T O P  48"
+            exit 48
+        fi
+        # keep the state before this chunk (unless the base already is a copy)
+        if [[ "${_ah_base}" == "${ofile}" ]]; then
+            cp -p ${ofile} ${_ah_before}
+        fi
+        ncks -O -v oromea ${_ah_base} tmp_oromea
+        # Record the chunk before writing $ofile: if anything below fails, a
+        # repeat of this chunk still starts from the state before it.
+        echo "${CHUNK_START_DATE_echam}" > ${_ah_chunk}
+        if ! ncbo -O --operation=add $ifile tmp_oromea $ofile 2>> nco_stderr_ice2echam; then
+            echo " !!! could not add $ifile to the high-resolution orography (see nco_stderr_ice2echam)"
+            echo " S T O P  48"
+            exit 48
+        fi
+        rm -f tmp_oromea
+
+        update_orography_apply_orography_anomaly from_high_res
 }
 
-## @fn update_orography_apply_orography_anomaly() 
+## @fn update_orography_apply_orography_anomaly()
+## GLOBAL. As above: $ifile is already the sum over all ice domains.
+## Called with "from_high_res" right after the high-resolution orography was
+## updated; with oro_lo_res_source=high_res (default) OROMEA is then derived
+## from it (update_orography_lo_res_from_high_res). Otherwise -- legacy, or
+## the low resolution only path -- the anomaly is added to the restart OROMEA.
 update_orography_apply_orography_anomaly() {
         echo; echo "                *   applying surface height changes to low-resolution echam topography"
         ifile=${COUPLE_DIR}/ice_orog_difference_${RES_echam}grid.nc
         ofile=${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc
-        ncrename -v ${ice_orography_difference_name},oromea $ifile
-        cdo -s -setmisstoc,0 $ifile tmp; mv tmp $ifile
+        if [ "x$1" = "xfrom_high_res" ] && [ "x${oro_lo_res_source:-high_res}" = "xhigh_res" ]; then
+                update_orography_lo_res_from_high_res ${ofile}
+                return
+        fi
         if [ -L ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc ]; then
                 rfile=$(readlink ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc)
         else
                 rfile=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc
         fi
         ncks -O -v oromea $rfile tmp_oromea
-        change_lonlat $ifile oromea
         ncbo -O --operation=add $ifile tmp_oromea $ofile 2>> nco_stderr_ice2echam
 }
 
-## @fn update_orography_prepare_calnoro_high_res() 
+## @fn update_orography_changed_mask()
+## GLOBAL. Writes ${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc: 1 on every
+## ECHAM cell that contains a T511 cell where the high-resolution orography
+## differs from the reference T511 orography (${hi_res_init_oro}) by more than
+## 1 m, else 0. That is where the surface has changed -- under the ice, where
+## ice has gone, and where only the bedrock moved (Lingle-Clark responds
+## outside the ice as well). OROMEA and the sub-grid parameters are updated
+## exactly there (update_orography_lo_res_from_high_res,
+## update_orography_generate_target_orography_file). The 1 m only keeps
+## numerical noise out.
+## Returns 1 (and writes nothing) without a high-resolution orography.
+update_orography_changed_mask() {
+        typeset _cm_hi=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
+        typeset _cm_out=${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc
+        rm -f ${_cm_out}
+        [[ -f ${_cm_hi} ]] && [[ -f "${hi_res_init_oro}" ]] && [[ -f ${INIT_DIR_echam}/unit.24 ]] || return 1
+        cdo -s griddes -selname,OROMEA ${INIT_DIR_echam}/unit.24 > cm_grid.txt
+        cdo -s -chname,oromea,changed -gtc,0 -remapcon,cm_grid.txt -gtc,1 -abs \
+                -sub -setgrid,T511grid -selname,oromea ${_cm_hi} \
+                     -setgrid,T511grid -chname,OROMEA,oromea -selname,OROMEA ${hi_res_init_oro} \
+                ${_cm_out} 2>>cdo_stderr_ice2echam
+        rm -f cm_grid.txt
+        [[ -s ${_cm_out} ]] || return 1
+        echo "                -   ECHAM cells with a changed surface: $(cdo -s -outputf,%.0f,1 -fldsum ${_cm_out} 2>>cdo_stderr_ice2echam | tr -d ' ')"
+}
+
+## @fn update_orography_lo_res_from_high_res()
+## GLOBAL. Writes $1, the ECHAM-resolution orography, as the area mean of the
+## high-resolution orography that was just updated:
+##
+##     where the surface changed:  OROMEA = REF_lo OROMEA
+##                                        + remapcon( HIGH - reference T511 )
+##     elsewhere:                  OROMEA = restart OROMEA (unchanged)
+##
+## "Where the surface changed" is update_orography_changed_mask: ice, former
+## ice and bedrock movement alike.
+##
+## GEOSP and the sub-grid parameters (CALNORO) are made from HIGH as well, so
+## all of ECHAM's orography fields now describe one and the same surface.
+## Because it is rebuilt from HIGH every chunk, OROMEA no longer accumulates
+## its own regridding errors, and errors that earlier chunks left in the
+## restart OROMEA are replaced at the first update with this option.
+## Where the surface changed the result is kept >= 0: the ice sheet surface is
+## never below sea level (see pism_surface_elevation_expr).
+##
+## REF_lo is the ECHAM-grid partner of ${hi_res_init_oro}, chosen and checked
+## by update_orography_lo_res_reference: unit.24 by default, or
+## echam.oro_lo_res_reference_file. It has to be the same (present-day)
+## surface as ${hi_res_init_oro}; a glacial unit.24 counted the paleo ice
+## twice (see update_orography_lo_res_reference).
+update_orography_lo_res_from_high_res() {
+        typeset _lo_out=$1
+        typeset _lo_hi=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
+        typeset _lo_u24
+        typeset _lo_chg=${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc
+        typeset _lo_rfile _lo_f _lo_stats
+        echo "                -   OROMEA = area mean of the high-resolution orography (oro_lo_res_source=high_res)"
+
+        if [ -L ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc ]; then
+                _lo_rfile=$(readlink ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc)
+        else
+                _lo_rfile=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc
+        fi
+        update_orography_lo_res_reference
+        _lo_u24=${oro_lo_ref}
+        for _lo_f in "${_lo_hi}" "${hi_res_init_oro}" "${_lo_u24}" "${_lo_rfile}"; do
+                if [ -z "${_lo_f}" ] || [ ! -f "${_lo_f}" ]; then
+                        echo " !!! update_orography_lo_res_from_high_res: missing file >${_lo_f}<"
+                        echo " !!! (set oro_lo_res_source: restart under echam: to add the"
+                        echo " !!!  ECHAM-grid anomaly to the restart OROMEA instead)"
+                        echo " S T O P  49"
+                        exit 49
+                fi
+        done
+        if ! update_orography_changed_mask; then
+                echo " !!! update_orography_lo_res_from_high_res: could not build ${_lo_chg} (see cdo_stderr_ice2echam)"
+                echo " S T O P  49"
+                exit 49
+        fi
+
+        cdo -s griddes -selname,OROMEA ${_lo_u24} > lo_grid.txt
+        # change since the reference, on T511, then area mean on the ECHAM grid
+        cdo -s -remapcon,lo_grid.txt \
+                -sub -setgrid,T511grid -selname,oromea ${_lo_hi} \
+                     -setgrid,T511grid -chname,OROMEA,oromea -selname,OROMEA ${hi_res_init_oro} \
+                lo_anom.nc 2>>cdo_stderr_ice2echam
+        cdo -s -maxc,0 -add -setgrid,lo_grid.txt -chname,OROMEA,oromea -selname,OROMEA ${_lo_u24} lo_anom.nc \
+                lo_new.nc 2>>cdo_stderr_ice2echam
+        ncks -O -v oromea ${_lo_rfile} lo_rst_raw.nc
+        cdo -s -setgrid,lo_grid.txt lo_rst_raw.nc lo_rst.nc 2>>cdo_stderr_ice2echam
+        cdo -s -ifthenelse -setgrid,lo_grid.txt ${_lo_chg} \
+                lo_new.nc lo_rst.nc ${_lo_out} 2>>cdo_stderr_ice2echam
+        if [ ! -s ${_lo_out} ]; then
+                echo " !!! update_orography_lo_res_from_high_res: building ${_lo_out} failed (see cdo_stderr_ice2echam)"
+                echo " S T O P  49"
+                exit 49
+        fi
+
+        # How far this moved OROMEA away from the restart (large only at the
+        # first update of an experiment that ran with the old regridding).
+        _lo_stats=$(cdo -s -outputf,%.0f,3 -fldmax -abs -sub ${_lo_out} lo_rst.nc \
+                        -fldsum -gtc,50 -abs -sub ${_lo_out} lo_rst.nc \
+                        -fldsum -setgrid,lo_grid.txt ${_lo_chg} 2>>cdo_stderr_ice2echam \
+                    | tr -s ' \n' ' ')
+        echo "                -   |OROMEA - restart OROMEA|: max, cells > 50 m, changed cells: ${_lo_stats}"
+        rm -f lo_grid.txt lo_anom.nc lo_new.nc lo_rst_raw.nc lo_rst.nc
+}
+
+## @fn update_orography_write_calnoro_grid()
+## Write the 0.5-degree global lon-lat grid expected by calnoro.f90:
+##   xusn(i) = 0.25, 0.75, ..., 359.75 (after readfield's 180-deg swap),
+##   yusn(j) = 89.75, 89.25, ..., -89.75 (north-to-south).
+## calnoro.f90 ignores NetCDF coordinate arrays, so feeding CDO's default
+## south-to-north r720x360 grid (xfirst=0, yfirst=-89.75, yinc=+0.5) mirrored
+## latitudes, inverted the sign of OROTHE (zthe), and shifted longitudes by
+## 0.25 deg; applying cdo -invertlat afterwards flipped rows back without
+## un-negating OROTHE.
+update_orography_write_calnoro_grid() {
+        cat > "$1" <<'EOF'
+gridtype = lonlat
+xsize    = 720
+ysize    = 360
+xfirst   = 0.25
+xinc     = 0.5
+yfirst   = 89.75
+yinc     = -0.5
+EOF
+}
+
+## @fn update_orography_prepare_calnoro_high_res()
 update_orography_prepare_calnoro_high_res() {
         echo; echo "                *   preparing for external program CALNORO"
         ifile=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
         ofile=topodata.nc
+        typeset _calnoro_grid=calnoro_grid.txt
+        update_orography_write_calnoro_grid "${_calnoro_grid}"
         cdo -s -P 28 \
-                 -remapnn,r720x360 \
+                 -remapnn,${_calnoro_grid} \
                  -setgrid,T511grid \
                  -chname,oromea,OROMEA \
                  $ifile \
                  $ofile 2>>cdo_stderr_ice2echam
+        rm -f "${_calnoro_grid}"
+        
+        drop_time_dimension $ofile
 }
 
 ## @fn update_orography_prepare_calnoro() 
@@ -221,12 +1168,17 @@ update_orography_prepare_calnoro() {
         echo; echo "                *   preparing for external program CALNORO"
         ifile=${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc
         ofile=topodata.nc
+        typeset _calnoro_grid=calnoro_grid.txt
+        update_orography_write_calnoro_grid "${_calnoro_grid}"
         cdo -s -P 28 \
-                 -remapnn,r720x360 \
+                 -remapnn,${_calnoro_grid} \
                  -setgrid,${RES_echam}grid \
                  -chname,oromea,OROMEA \
                  $ifile \
                  $ofile 2>>cdo_stderr_ice2echam
+        rm -f "${_calnoro_grid}"
+        
+        drop_time_dimension $ofile
 }
 
 ## @fn update_orography_run_calnoro() 
@@ -256,7 +1208,11 @@ update_orography_run_calnoro() {
         change_lonlat topodata.nc OROMEA
         
         module list
-        if [ "$MACHINE" == "levante" ]; then
+        # netcdf-fortran library CALNORO was linked against:
+        # echam.calnoro_ld_library_path, else the default of the machine
+        if [ -n "${CALNORO_LD_LIBRARY_PATH}" ]; then
+            export LD_LIBRARY_PATH=${CALNORO_LD_LIBRARY_PATH}:$LD_LIBRARY_PATH
+        elif [ "$MACHINE" == "levante" ]; then
             export LD_LIBRARY_PATH=/sw/spack-levante/netcdf-fortran-4.5.3-jlxcfz/lib/:$LD_LIBRARY_PATH
         elif [ "$MACHINE" == "albedo" ]; then
             export LD_LIBRARY_PATH=/albedo/soft/sw/spack-sw/netcdf-fortran/4.5.4-yb7woqz/lib/:$LD_LIBRARY_PATH
@@ -270,7 +1226,14 @@ update_orography_run_calnoro() {
             module load $tmp_mods
         fi
         
-        cdo -s -f nc -setgrid,$RES_echam -invertlat sso_par_fil.srv $ofile 2>>cdo_stderr_ice2echam
+        # calnoro already outputs north-to-south on the ECHAM Gaussian grid;
+        # use ${RES_echam}grid (Gaussian, not spectral ${RES_echam}) without -invertlat.
+        cdo -s -f nc -setgrid,${RES_echam}grid sso_par_fil.srv $ofile 2>>cdo_stderr_ice2echam
+        if [ ! -s "$ofile" ]; then
+                echo " !!! update_orography_run_calnoro: CALNORO produced no output (see ${COUPLE_DIR}/calnoro_stdout_stderr)"
+                echo " S T O P  42"
+                exit 42
+        fi
         #rm sso_par_fil.srv topodata.nc
 }
 
@@ -289,8 +1252,11 @@ update_orography_generate_target_orography_file() {
         orography_names[var56]=OROPIC
         orography_names[var57]=OROVAL
 
+        # CALNORO's var51..var57 -> ECHAM names, renamed in place: no output
+        # file means ncrename never asks "overwrite tmp (y/n)?" (a stale tmp
+        # used to end up as calnoro_output.nc, or hang the job).
         for varname in "${!orography_names[@]}"; do
-                ncrename -v ${varname},${orography_names[$varname]} ${ifile} tmp; mv tmp ${ifile}
+                ncrename -v ${varname},${orography_names[$varname]} ${ifile}
         done
 
         ## Ensure that we use the OROMEA from the "raw" PISM-corrected orography,
@@ -298,30 +1264,7 @@ update_orography_generate_target_orography_file() {
 
 
         ############################################################
-        # Define the method for orography update (oro_update_mod):
-        #   1: use low-resolution reference; take all sub-grid scale parameters from CALNORO; take GEOSP from low-res input
-        #   2: use low-resolution reference; take all sub-grid scale parameters from CALNORO; take OROMEA and GEOSP from low-res input
-        #                                                                                     (like it has been done before)
-        #   3: use high-resolution reference; take all sub-grid scale parameterds from CALNORO; take OROMEA and GEOSP from high-res input
-        #   4: update orography but keep sub-grid scale parameters from unit.24
-        #   5: update orography but change sub-grid scale parameters only in ice domain where ice mask or change of ice mask (ice loss/ice gain) 
-
-        if [ "x${oro_update_mod}" == "x1" ]; then # according to Martins script: OROMEA from calnoro; GEOSP from input
-                
-                ECHAM_g=9.80665
-                cdo -s -sp2gp -gp2sp -mulc,${ECHAM_g} -chname,oromea,GEOSP \
-                        -remapnn,${RES_echam}grid \
-                        ${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc \
-                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc 2>>cdo_stderr_ice2echam
-
-                # Make sure dimension order is correct:
-                change_lonlat ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc GEOSP
-
-                cdo -s -O merge \
-                        ${ifile} \
-                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc \
-                        ${ofile} 2>>cdo_stderr_ice2echam
-        elif [ "x${oro_update_mod}" == "x2" ]; then # old coupling scheme: OROMEA and GEOSP from low-res input
+        if [ "x${oro_update_mod}" == "x0" ]; then # old coupling scheme: OROMEA and GEOSP from low-res input
                 cdo -s -replace \
                         ${ifile} \
                         -chname,oromea,OROMEA -remapnn,${RES_echam}grid ${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc \
@@ -332,7 +1275,7 @@ update_orography_generate_target_orography_file() {
                 # what is given from the calnoro program 
                 
                 ECHAM_g=9.80665
-                cdo -s -sp2gp -gp2sp -mulc,${ECHAM_g} -chname,oromea,GEOSP \
+                cdo -s --reduce_dim -sp2gp -gp2sp -mulc,${ECHAM_g} -chname,oromea,GEOSP \
                         -remapnn,${RES_echam}grid \
                         ${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc \
                         ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc 2>>cdo_stderr_ice2echam
@@ -344,62 +1287,13 @@ update_orography_generate_target_orography_file() {
                         ${ifile} \
                         ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc \
                         ${ofile} 2>>cdo_stderr_ice2echam
-        elif [ "x${oro_update_mod}" == "x3" ]; then # new coupling scheme: OROMEA and GEOSP from high-res input
-                cdo -s -replace \
-                        ${ifile} \
-                        -chname,oromea,OROMEA -remapnn,${RES_echam}grid ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc \
-                        tmp 2>>cdo_stderr_ice2echam
-                mv tmp ${ifile}
-
-                # Take the GEOSP field from the "raw" PISM-corrected orography, and not
-                # what is given from the calnoro program 
-                
-                ECHAM_g=9.80665
-                cdo -s -sp2gp -gp2sp -mulc,${ECHAM_g} -chname,oromea,GEOSP \
-                        -remapnn,${RES_echam}grid \
-                        ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc \
-                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc 2>>cdo_stderr_ice2echam
-
-                # Make sure dimension order is correct:
-                change_lonlat ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc GEOSP
-
-                cdo -s -O merge \
-                        ${ifile} \
-                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc \
-                        ${ofile} 2>>cdo_stderr_ice2echam
-                 #
-        elif [ "x${oro_update_mod}" == "x4" ]; then # new coupling scheme: OROMEA and GEOSP from high-res input but overwrite with unit.24 sub-grid parameters
-                cdo -s -replace \
-                        ${ifile} \
-                        -chname,oromea,OROMEA -remapnn,${RES_echam}grid ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc \
-                        tmp 2>>cdo_stderr_ice2echam
-                mv tmp ${ifile}
-
-                # Take the GEOSP field from the "raw" PISM-corrected orography, and not
-                # what is given from the calnoro program 
-                
-                ECHAM_g=9.80665
-                cdo -s -sp2gp -gp2sp -mulc,${ECHAM_g} -chname,oromea,GEOSP \
-                        -remapnn,${RES_echam}grid \
-                        ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc \
-                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc 2>>cdo_stderr_ice2echam
-
-                # Make sure dimension order is correct:
-                change_lonlat ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc GEOSP
-
-                cdo -s -O merge \
-                        ${ifile} \
-                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc \
-                        ${ofile} 2>>cdo_stderr_ice2echam
-                
-                cdo -s replace ${ofile} ${INIT_DIR_echam}/unit.24 tmp_replace; mv tmp_replace ${ofile}
-                 #
         
-        elif [ "x${oro_update_mod}" == "x5" ]; then # masked: new coupling scheme: OROMEA and GEOSP from high-res input
+        elif [ "x${oro_update_mod}" == "x1" ]; then # masked: new coupling scheme: OROXXX from T511, OROMEA from T63
+                echo " * use oro_update_mod ${oro_update_mod}"
                 cdo -s -replace \
                         ${ifile} \
-                        -chname,oromea,OROMEA -remapnn,${RES_echam}grid ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc \
-                        tmp 2>>cdo_stderr_ice2echam
+                        -chname,oromea,OROMEA -remapnn,${RES_echam}grid ${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc \
+                        tmp 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
                 mv tmp ${ifile}
 
                 # Take the GEOSP field from the "raw" PISM-corrected orography, and not
@@ -409,10 +1303,12 @@ update_orography_generate_target_orography_file() {
                 cdo -s -sp2gp -gp2sp -mulc,${ECHAM_g} -chname,oromea,GEOSP \
                         -remapnn,${RES_echam}grid \
                         ${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc \
-                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc 2>>cdo_stderr_ice2echam
+                        ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
 
                 # Make sure dimension order is correct:
                 change_lonlat ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc GEOSP
+
+                drop_time_dimension ${COUPLE_DIR}/echam6_new_GEOSP_for_target_orog.nc
 
                 cdo -s -O merge \
                         ${ifile} \
@@ -424,21 +1320,45 @@ update_orography_generate_target_orography_file() {
                 else
                         rfile=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc
                 fi
-                
-                cdo -s -ifthen ${COUPLE_DIR}/ice_domain_current_T63grid.nc -gtc,0 \
-                        -add ${COUPLE_DIR}/ice_mask_current_T63grid.nc -selname,GLAC ${INIT_DIR_echam}/unit.24 \ #${COUPLE_DIR}/ice_mask_before_T63grid.nc \
-                        ${COUPLE_DIR}/mask_oro_update.nc
+               
+                if [[ -f  ${INIT_DIR_echam}/unit.24 ]]
+                then
+                    echo " *  ${INIT_DIR_echam}/unit.24 found!"
+                else
+                    echo " *  ${INIT_DIR_echam}/unit.24 not found!"
+                fi
+
+                # Sub-grid parameters from CALNORO wherever the surface changed
+                # (ice, former ice, bedrock; see update_orography_changed_mask),
+                # unit.24 elsewhere. Without a high-resolution orography: the
+                # old rule, ice now or glacier in unit.24, inside the ice domains.
+                if update_orography_changed_mask; then
+                        cp ${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc ${COUPLE_DIR}/mask_oro_update.nc
+                else
+                        cdo -s -ifthen ${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc -gtc,0 \
+                                -add ${COUPLE_DIR}/ice_mask_current_${RES_echam}grid.nc -selname,GLAC ${INIT_DIR_echam}/unit.24 \
+                                ${COUPLE_DIR}/mask_oro_update.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+                fi
 #                cdo -s selname,glac ${rfile} ${COUPLE_DIR}/ice_mask_before_T63grid.nc
-                for VAR in "OROMEA" "OROSTD" "OROSIG" "OROGAM" "OROTHE" "OROPIC" "OROVAL"
+                for VAR in "OROSTD" "OROSIG" "OROGAM" "OROTHE" "OROPIC" "OROVAL"
                 do
                     cdo -s ifthenelse -setmisstoc,0 ${COUPLE_DIR}/mask_oro_update.nc \
                             -selname,${VAR} ${ofile} \
-                            -selname,${VAR} ${INIT_DIR_echam}/unit.24 ${VAR}.orotmp
+                            -selname,${VAR} ${INIT_DIR_echam}/unit.24 ${COUPLE_DIR}/${VAR}.orotmp
 
                 done
-                cdo -s merge *.orotmp ORO_merged #; mv ORO_merged ${ofile}; rm *.orotmp
-                cdo -s replace ${ofile} ORO_merged tmp; mv tmp ${ofile}
-                 #
+                
+                if [[ -f ${COUPLE_DIR}/ORO_merged ]]
+                then
+                    rm ${COUPLE_DIR}/ORO_merged
+                fi
+
+                cdo -s merge ${COUPLE_DIR}/*.orotmp ${COUPLE_DIR}/ORO_merged #; mv ORO_merged ${ofile}; rm *.orotmp
+                cdo -s replace ${ofile} ${COUPLE_DIR}/ORO_merged ${COUPLE_DIR}/tmp; mv ${COUPLE_DIR}/tmp ${ofile}
+                cdo -s replace ${ofile} -chname,oromea,OROMEA -selname,oromea ${COUPLE_DIR}/echam6_new_orography_before_calnoro_low_res.nc ${COUPLE_DIR}/tmp; mv ${COUPLE_DIR}/tmp ${ofile}
+        else
+                echo; echo " * only two options: 0 - legacy; 1 - default. Exit with error!"
+                return 42
         fi
         ############################################################
         ln -sf ${COUPLE_DIR}/target_orography_echam6_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc ${COUPLE_DIR}/latest_target_orography.nc
@@ -447,6 +1367,142 @@ update_orography_generate_target_orography_file() {
 	#	ncwa -a time $ofile tmp; mv tmp $ofile
 	#fi
         echo; echo -e "\t\t-   finished with target orography generation"
+}
+
+## @fn update_orography_check_against_ice()
+## GLOBAL, after the target orography is written. Compares the new OROMEA with
+## the ice sheet surface of each domain (ice_surface.nc from pism2atmosphere,
+## remapped like the orography change) on that domain's thick, grounded land
+## ice. Only the change of the surface reaches ECHAM in every chunk, so an
+## offset between the two at the start of the coupling is carried along for
+## good; orog_reference_pism=1 hands the absolute surface over once to remove
+## it. This check makes such an offset visible.
+##
+##   oro_ice_check                 warn (default) | abort (exit 51) | off
+##   oro_ice_check_mean_tolerance  mean |OROMEA - surface|, m      (default 50)
+##   oro_ice_check_p95_tolerance   95th percentile of |...|, m      (default 200)
+##   oro_ice_check_min_thk         cells compared: mean ice thickness above
+##                                 this (m, default 500), glacier mask of the
+##                                 domain, land in unit.24
+## OROMEA is a land-fraction mean on a coarse grid, so a residual of tens of
+## metres is normal, more at steep margins.
+## Writes ${COUPLE_DIR}/oro_ice_check_<domain>.txt.
+update_orography_check_against_ice() {
+        typeset _oc_mode=${oro_ice_check:-warn}
+        echo; echo "                *   checking OROMEA against the ice sheet surface (oro_ice_check=${_oc_mode})"
+        if [ "x${_oc_mode}" = "xoff" ]; then
+                echo "                -   switched off"
+                return 0
+        fi
+        OROCHECK_TARGET=${COUPLE_DIR}/target_orography_echam6_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc
+        if [ ! -s ${OROCHECK_TARGET} ]; then
+                echo "                -   no ${OROCHECK_TARGET}: skipped"
+                return 0
+        fi
+        if ice_domain_foreach update_orography_check_against_ice_domain; then
+                echo "                -   OROMEA follows the ice sheet surface within the tolerances"
+                return 0
+        fi
+        if [ "x${_oc_mode}" = "xabort" ]; then
+                echo " !!! ice2echam: ECHAM's OROMEA is too far from the ice sheet surface (see above)."
+                echo " !!!   Set oro_ice_check: warn to go on anyway."
+                echo " S T O P  51"
+                exit 51
+        fi
+        echo "                !   WARNING: ECHAM's OROMEA is too far from the ice sheet surface (see above);"
+        echo "                !   oro_ice_check=warn, going on"
+        return 0
+}
+
+## @fn update_orography_check_against_ice_domain()
+## PER DOMAIN, for update_orography_check_against_ice. Returns 1 if a
+## tolerance is exceeded, 0 otherwise (also when the check cannot run).
+update_orography_check_against_ice_domain() {
+        ice_domain_require_selected update_orography_check_against_ice_domain
+        typeset _od_s=${ICE_COUPLE_DIR}/ice_surface.nc _od_d=${ICE_COUPLE_DIR}/oro_check
+        typeset _od_n_s _od_n_f _od_method _od_out _od_n _od_mean _od_amean _od_p95 _od_rc=0
+        typeset _od_tm=${oro_ice_check_mean_tolerance:-50} _od_tp=${oro_ice_check_p95_tolerance:-200}
+        typeset _od_thk=${oro_ice_check_min_thk:-500}
+        if [ ! -s ${_od_s} ]; then
+                echo "                -   ${ICE_DOMAIN}: no ice_surface.nc, skipped"
+                return 0
+        fi
+        # the surface of this chunk, not of an earlier one
+        _od_n_s=$(ncdump -h ${_od_s} | sed -n 's/.*:coupling_chunk_number = \([0-9]*\).*/\1/p')
+        _od_n_f=$(ncdump -h ${ICE_COUPLE_DIR}/ice_file_for_atmosphere.nc | sed -n 's/.*:coupling_chunk_number = \([0-9]*\).*/\1/p')
+        if [ "x${_od_n_s}" = "x" ] || [ "x${_od_n_s}" != "x${_od_n_f}" ]; then
+                echo "                -   ${ICE_DOMAIN}: ice_surface.nc is from chunk >${_od_n_s}<, the forcing from >${_od_n_f}<: skipped"
+                return 0
+        fi
+        rm -rf ${_od_d}; mkdir -p ${_od_d}
+
+        # Same regridding as the orography (update_orography_to_echam_grid):
+        # mean over the part of the ECHAM cell that the ice grid covers.
+        _od_method=${oro_regrid_method:-remapcon}
+        if [ "x${_od_method}" = "xremapcon" ] && ! ice_griddes_has_corners "${ICE_COUPLE_DIR}/ice.griddes"; then
+                _od_method=remapbil
+        fi
+        if [ "x${_od_method}" = "xremapcon" ]; then
+                CDO_REMAP_NORM=frac cdo -s remapcon,${RES_echam}grid \
+                        -setgrid,${ICE_COUPLE_DIR}/ice.griddes ${_od_s} ${_od_d}/surface.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        else
+                cdo -s remapbil,${RES_echam}grid -setgrid,${ICE_COUPLE_DIR}/ice.griddes \
+                        ${_od_s} ${_od_d}/surface.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        fi
+
+        # Cells compared: thick ice, glacier in this domain's mask, land.
+        # Floating ice and coasts are left out: there OROMEA (a land mean)
+        # and the ice sheet surface do not describe the same thing.
+        _od_out=${_od_d}/mask.nc
+        if [ -s ${ICE_COUPLE_DIR}/ice_mask_current_${RES_echam}grid.nc ]; then
+                cdo -s -mul -gtc,${_od_thk} -selname,thk ${_od_d}/surface.nc \
+                        -gtc,0.5 -setmisstoc,0 ${ICE_COUPLE_DIR}/ice_mask_current_${RES_echam}grid.nc \
+                        ${_od_d}/mask_ice.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        else
+                cdo -s -gtc,${_od_thk} -selname,thk ${_od_d}/surface.nc ${_od_d}/mask_ice.nc \
+                        2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        fi
+        if [ -f ${INIT_DIR_echam}/unit.24 ]; then
+                cdo -s -mul ${_od_d}/mask_ice.nc -gtc,0.5 -selname,SLM ${INIT_DIR_echam}/unit.24 \
+                        ${_od_out} 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        else
+                cp ${_od_d}/mask_ice.nc ${_od_out}
+        fi
+        # OROMEA - surface on those cells, missing elsewhere
+        cdo -s -setname,diff -ifthen -setmisstoc,0 ${_od_out} \
+                -sub -selname,OROMEA -setmisstoc,0 ${OROCHECK_TARGET} \
+                     -selname,surface -setmisstoc,0 ${_od_d}/surface.nc \
+                ${_od_d}/diff.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        if [ ! -s ${_od_d}/diff.nc ]; then
+                echo "                -   ${ICE_DOMAIN}: could not compute OROMEA - surface (see cdo_stderr_ice2echam), skipped"
+                return 0
+        fi
+        _od_n=$(cdo -s -outputf,%.0f -fldsum -setmisstoc,0 ${_od_out} 2>/dev/null | head -1)
+        if [ "x${_od_n:-0}" = "x0" ]; then
+                echo "                -   ${ICE_DOMAIN}: no ${RES_echam} cell with more than ${_od_thk} m of grounded ice, skipped"
+                return 0
+        fi
+        _od_mean=$(cdo -s -outputf,%.1f -fldmean ${_od_d}/diff.nc 2>/dev/null | head -1)
+        _od_amean=$(cdo -s -outputf,%.1f -fldmean -abs ${_od_d}/diff.nc 2>/dev/null | head -1)
+        _od_p95=$(cdo -s -outputf,%.1f -fldpctl,95 -abs ${_od_d}/diff.nc 2>/dev/null | head -1)
+        {
+                echo "chunk ${CHUNK_START_DATE_echam} domain ${ICE_DOMAIN} cells ${_od_n}"
+                echo "mean(OROMEA-surface) ${_od_mean} m"
+                echo "mean|OROMEA-surface| ${_od_amean} m (tolerance ${_od_tm})"
+                echo "p95|OROMEA-surface| ${_od_p95} m (tolerance ${_od_tp})"
+        } > ${COUPLE_DIR}/oro_ice_check_${ICE_DOMAIN}.txt
+        echo "                -   ${ICE_DOMAIN}: ${_od_n} cells with > ${_od_thk} m ice: OROMEA - surface mean ${_od_mean} m,"
+        echo "                -     mean |.| ${_od_amean} m (tolerance ${_od_tm}), 95th percentile |.| ${_od_p95} m (tolerance ${_od_tp})"
+        if awk -v a="${_od_amean}" -v p="${_od_p95}" -v ta="${_od_tm}" -v tp="${_od_tp}" \
+                'BEGIN { exit !(a == "" || p == "" || a + 0 > ta + 0 || p + 0 > tp + 0) }'; then
+                echo "                !   ${ICE_DOMAIN}: above the tolerance. An offset that was there at the start of"
+                echo "                !     the coupling stays: only the change of the surface reaches ECHAM."
+                echo "                !     With orog_reference_pism: 0, or a branch from a run with such an offset,"
+                echo "                !     consider orog_reference_pism: 1 for a fresh coupling start."
+                _od_rc=1
+        fi
+        rm -rf ${_od_d}
+        return ${_od_rc}
 }
 
 ## @fn update_orography_set_namelist_modifications_next_echam_run() 
@@ -462,55 +1518,89 @@ update_orography_set_namelist_modifications_next_echam_run() {
         add_to ${echam_variable_modify_file} echam_namelist_switches.dat config echam
 }
 
-## @fn set_glacial_mask_select_field() 
+## @fn set_glacial_mask_select_field()
+## PER DOMAIN.
 set_glacial_mask_select_field() {
-        echo; echo "                *   selecting glacial mask"
+        ice_domain_require_selected set_glacial_mask_select_field
+        echo; echo "                *   selecting glacial mask (${ICE_DOMAIN})"
         cdo \
             -selvar,${ice_glacial_mask_name} \
-            ${COUPLE_DIR}/ice_file_for_atmosphere.nc \
-            ${COUPLE_DIR}/ice_mask_current.nc 2>> cdo_stderr_ice2echam
-	mv ${COUPLE_DIR}/ice_mask_current.nc tmp
+            ${ICE_COUPLE_DIR}/ice_file_for_atmosphere.nc \
+            ${ICE_COUPLE_DIR}/ice_mask_current.nc 2>> cdo_stderr_ice2echam
+	mv ${ICE_COUPLE_DIR}/ice_mask_current.nc tmp
         ncdump tmp | sed 's/byte/float/g' | ncgen -o tmp.nc; mv tmp.nc tmp
-        mv tmp ${COUPLE_DIR}/ice_mask_current.nc
-        rmlist="$rmlist ${COUPLE_DIR}/ice_mask_current.nc"
+        mv tmp ${ICE_COUPLE_DIR}/ice_mask_current.nc
+        rmlist="$rmlist ${ICE_COUPLE_DIR}/ice_mask_current.nc"
 
 }
 
-## @fn set_glacial_mask_echam_restart_file() 
-set_glacial_mask_echam_restart_file() { 
-        if [ -L ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc ]; then 
+## @fn set_glacial_mask_to_echam_grid()
+## PER DOMAIN. Bring this domain's glacial mask and its domain footprint onto
+## the ECHAM grid and make them binary, so that the reduction can simply take
+## the maximum over the domains.
+set_glacial_mask_to_echam_grid() {
+        ice_domain_require_selected set_glacial_mask_to_echam_grid
+
+        ifile=${ICE_COUPLE_DIR}/ice_mask_current.nc
+        dfile=${ICE_COUPLE_DIR}/ice_domain_current.nc
+        # The domain's footprint: where it may hold ice (ice_domain_active.nc
+        # from pism2atmosphere: the grid minus the cells the prescribed front
+        # retreat keeps ice-free). Older couple dirs without that file: the
+        # whole grid, as before.
+        if [ -f ${ICE_COUPLE_DIR}/ice_domain_active.nc ]; then
+                cdo -s -selname,ice_domain ${ICE_COUPLE_DIR}/ice_domain_active.nc $dfile
+        else
+                cdo -s setrtoc,0,1,1 $ifile $dfile
+                ncrename -v ${ice_glacial_mask_name},ice_domain $dfile
+        fi
+
+        echo; echo "                *   ice mask of domain ${ICE_DOMAIN}"
+              echo "                                   from: $ifile"
+              echo "                           using region: $dfile"
+
+        ncrename -v ${ice_glacial_mask_name},ice_mask   $ifile
+        regrid_to_echam $ifile
+
+        # Footprint as the covered fraction of each ECHAM cell (destarea: the
+        # part outside the domain counts as 0), then binary: a cell is inside
+        # when at least half of it is. Before, any cell the grid only grazed
+        # counted as inside and lost its prescribed glacier.
+        typeset _sg_norm=${CDO_REMAP_NORM-unset}
+        export CDO_REMAP_NORM=dest
+        regrid_to_echam $dfile
+        if [ "x${_sg_norm}" = "xunset" ]; then unset CDO_REMAP_NORM; else export CDO_REMAP_NORM=${_sg_norm}; fi
+
+        ifile=${ifile%.*}_${RES_echam}grid.nc
+        dfile=${dfile%.*}_${RES_echam}grid.nc
+
+        cdo -s -setmisstoc,0 $ifile tmp 2>> cdo_stderr_ice2echam; mv tmp $ifile
+        cdo -s -gec,${ECHAM_GLACIAL_THRESHOLD} $ifile tmp 2>> cdo_stderr_ice2echam; mv tmp $ifile   # PG: Ensure the mask is binary after regridding.
+        cdo -s -gec,0.5 -setmisstoc,0 $dfile tmp 2>> cdo_stderr_ice2echam; mv tmp $dfile
+
+        change_lonlat $ifile ice_mask
+        change_lonlat $dfile ice_domain
+}
+
+## @fn set_glacial_mask_echam_restart_file()
+## GLOBAL. Works on the masks reduced over all ice domains.
+set_glacial_mask_echam_restart_file() {
+        if [ -L ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc ]; then
                 ECHAM_RESTART_FILE=$(readlink ${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc)
         else
                 ECHAM_RESTART_FILE=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc
         fi
-        ifile=${COUPLE_DIR}/ice_mask_current.nc
-        dfile=${COUPLE_DIR}/ice_domain_current.nc
-        cdo -s setrtoc,0,1,1 $ifile $dfile 
+
+        ifile=${COUPLE_DIR}/ice_mask_current_${RES_echam}grid.nc
+        dfile=${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc
 
         echo; echo "                *   Setting ice mask in: $ECHAM_RESTART_FILE"
               echo "                                   from: $ifile"
               echo "                           using region: $dfile"
 
-        # Define the entire area where pism is defined:
-        ncrename -v ${ice_glacial_mask_name},ice_mask   $ifile
-        ncrename -v ${ice_glacial_mask_name},ice_domain $dfile
-
-        regrid_to_echam $ifile
-        regrid_to_echam $dfile
-
-        ifile=${ifile%.*}_${RES_echam}grid.nc
-        dfile=${dfile%.*}_${RES_echam}grid.nc
-
-        cdo -s -setmisstoc,0 $ifile tmp 2>> cdo_stderr_ice2echam; mv tmp $ifile 
-        cdo -s -gec,${ECHAM_GLACIAL_THRESHOLD} $ifile tmp 2>> cdo_stderr_ice2echam; mv tmp $ifile   # PG: Ensure the mask is binary after regridding.
-
-        change_lonlat $ifile ice_mask
-        change_lonlat $dfile ice_domain
-
         # Restrict the ice mask on the echam grid to only be valid where echam land
         cdo -s -setmisstoc,0 -ifthen -selvar,slm $ECHAM_RESTART_FILE $ifile tmp 2>> cdo_stderr_ice2echam; mv tmp $ifile
 
-        cp $ECHAM_RESTART_FILE ${ECHAM_RESTART_FILE%.*}_backup_before_glacial_mask_replacement.nc
+        # the restart as the model wrote it: ${ECHAM_RESTART_FILE%.nc}_pre_ice2echam.nc (ice2echam_restore_restarts)
         cp $ECHAM_RESTART_FILE echam_with_ice_mask.nc
 
         echo "                -   Preforming replacement"
@@ -542,12 +1632,25 @@ set_glacial_mask_echam_make_dummy_jan_surf() {
         # glacial mask", construct a dummy one from the restart
 	#CLEANUP cp ${BASE_DIR}/${EXP_ID}/awicm/input/echam/unit.24 dummy_jan_surf.nc
         cp ${INIT_DIR_echam}/unit.24 dummy_jan_surf.nc
-        # Fix Lu: ---------------------------
-        if [[ ${DOMAIN_pism} == "nhem" ]]; then
-                cdo setclonlatbox,0,0,360,0,90 -selvar,GLAC dummy_jan_surf.nc tmp
-                cdo -replace dummy_jan_surf.nc tmp dummy_jan_surf.nc2
+        # Fix Lu, generalised: wherever an ice domain is active the prescribed
+        # unit.24 glacier mask must not survive -- the ice sheets decide there.
+        # This replaces the old "if DOMAIN_pism == greenland/nhem then
+        # setclonlatbox,0,0,360,0,90" special case, which only knew about the
+        # northern hemisphere and was silently skipped whenever DOMAIN_pism was
+        # not exported to the ECHAM side.
+        if [ "x${ISM_TO_ECHAM_reset_glac_in_ice_domain}" == "x1" ] \
+           && [ -f ${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc ]; then
+                echo "                -   clearing prescribed GLAC inside the union of the ice domains"
+                cdo -s -ifthenelse ${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc \
+                        -mulc,0 -selvar,GLAC dummy_jan_surf.nc \
+                        -selvar,GLAC dummy_jan_surf.nc \
+                        glac_outside_ice_domains.nc
+                # cdo ifthenelse names the result after the then/else fields,
+                # so glac_outside_ice_domains.nc already carries "GLAC" and
+                # needs no renaming (an explicit chname only warns here).
+                cdo -s -replace dummy_jan_surf.nc glac_outside_ice_domains.nc dummy_jan_surf.nc2
                 mv dummy_jan_surf.nc2 dummy_jan_surf.nc
-                rm tmp
+                rm -f glac_outside_ice_domains.nc
         fi
         # Fix Lu: ---------------------------
         cdo -s replace dummy_jan_surf.nc \
@@ -562,6 +1665,31 @@ set_glacial_mask_echam_make_dummy_jan_surf() {
                 input_if_mask_true.nc
         cdo -s \
                 -selvar,ALB dummy_jan_surf.nc input_if_mask_false.nc
+        # Where unit.24 has a (present-day) glacier but the ice sheet has
+        # none, inside the ice domains: ALB would keep the glacier albedo of
+        # unit.24 on bare ground. Give those cells the albedo of the nearest
+        # land cell that is no glacier in unit.24 instead.
+        if [ -f ${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc ]; then
+                cdo -s -O -mul -mul -gtc,0.5 -selvar,GLAC ${INIT_DIR_echam}/unit.24 \
+                        -gtc,0.5 -selvar,SLM ${INIT_DIR_echam}/unit.24 \
+                        -mul -setmisstoc,0 ${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc \
+                             -eqc,0 -setmisstoc,0 ${COUPLE_DIR}/ice_mask_current_${RES_echam}grid.nc \
+                        deglaciated.nc 2>> cdo_stderr_ice2echam
+                _alb_n=$(cdo -s outputf,%.0f -fldsum deglaciated.nc 2>> cdo_stderr_ice2echam | tr -d ' ')
+                if [ "${_alb_n:-0}" -gt 0 ]; then
+                        echo "                -   ALB of ${_alb_n} deglaciated cells from the nearest non-glacier land"
+                        cdo -s -O -setmisstonn \
+                                -ifthen -mul -gtc,0.5 -selvar,SLM ${INIT_DIR_echam}/unit.24 \
+                                             -ltc,0.5 -selvar,GLAC ${INIT_DIR_echam}/unit.24 \
+                                        -selvar,ALB ${INIT_DIR_echam}/unit.24 \
+                                alb_bare_land.nc 2>> cdo_stderr_ice2echam
+                        cdo -s -O -ifthenelse deglaciated.nc alb_bare_land.nc input_if_mask_false.nc \
+                                alb_tmp.nc 2>> cdo_stderr_ice2echam
+                        mv alb_tmp.nc input_if_mask_false.nc
+                fi
+                rm -f deglaciated.nc alb_bare_land.nc
+                unset _alb_n
+        fi
         cdo -s -ifthenelse \
                 ${COUPLE_DIR}/ice_mask_current_${RES_echam}grid.nc \
                 input_if_mask_true.nc \
@@ -620,8 +1748,10 @@ set_glacial_mask_jsbach_update_init_file() {
                 cd ${currentdir}
                 cp -v ${FUNCTION_PATH}/../utils/jsbach_init_file .
         else
-                echo -e "\t\t E R O R R --- binary missing, don't know how to proceed"
-                exit
+                echo " !!! ${FUNCTION_PATH}/../utils/jsbach_init_file is missing, and so is"
+                echo " !!! install_jsbach_init_file.sh to build it"
+                echo " S T O P  42"
+                exit 42
         fi
         cp ${FUNCTION_PATH}/../utils/_build/mo_kinds.mod .
         cp ${FUNCTION_PATH}/../utils/_build/mo_vegparams.mod .
@@ -631,7 +1761,11 @@ set_glacial_mask_jsbach_update_init_file() {
         res_oce=GENERIC
         ntiles=11                   # number of jsbach tiles
 
-        dynveg=true                 # setup for dynamic vegetation 
+        # jsbach.jsbach_init_dynveg (default true)
+        case "$(echo ${JSBACH_INIT_DYNVEG:-true} | tr 'A-Z' 'a-z')" in
+                true|1|.true.|yes) dynveg=true ;;
+                *)                 dynveg=false ;;
+        esac
         c3c4crop=true               # differentiate between C3 and C4 crops
 
         lpasture=true               # distinguish pastures from grasses
@@ -640,8 +1774,11 @@ set_glacial_mask_jsbach_update_init_file() {
                                     # false: no separate input file for crops and pastures
         pasture_rule=true           # allocate pastures primarily on grass lands
 
-        year_ct=1850                # year the cover_types are derived from
-        year_cf=1850                # year cover fractions are derived from
+        # jsbach.jsbach_init_year (default 1850): year of the pool's cover
+        # types and fractions. Only cells whose glacier mask changed take them
+        # (jsbach_init_update, below); the rest keeps the current jsbach.nc.
+        year_ct=${JSBACH_INIT_YEAR:-1850}   # year the cover_types are derived from
+        year_cf=${JSBACH_INIT_YEAR:-1850}   # year cover fractions are derived from
 
         landcover_series=false      # generate a series of files with cover_types of 
                                     # year_ct and fractions from year_cf to year_cf2
@@ -769,9 +1906,70 @@ EOF
                 echo "error in jsbach_init_file"
                 exit 1
         fi
-        # BUG: How do we know what the output file is called?
-        mv jsbach_T63GENERIC_11tiles_5layers_1850_dynveg.nc \
-                ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc  
+        # jsbach_init_file names its output after resolution, tiles, layers,
+        # year and dynveg, and prints the name
+        typeset _ji_gen _ji_out _ji_cur
+        _ji_gen=$(sed -n 's/^ *output: *//p' ${COUPLE_DIR}/jsbach_init_file_stdout_stderr | tail -1 | tr -d '[:space:]')
+        if [ -z "${_ji_gen}" ] || [ ! -f "${_ji_gen}" ]; then
+                echo " !!! jsbach_init_file did not write the file it named (>${_ji_gen}<);"
+                echo " !!! see ${COUPLE_DIR}/jsbach_init_file_stdout_stderr"
+                echo " S T O P  42"
+                exit 42
+        fi
+        _ji_out=${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc
+        _ji_cur=$(readlink -f ${FORCING_DIR_jsbach}/jsbach.nc)
+        # jsbach.jsbach_init_update:
+        #   changed_cells (default)  the regenerated values only where the
+        #                            glacier mask changed, the current
+        #                            jsbach.nc elsewhere (keeps a paleo land
+        #                            surface outside the ice sheets)
+        #   full                     the regenerated file everywhere (legacy)
+        case ${JSBACH_INIT_UPDATE:-changed_cells} in
+                full)
+                        echo "                -   jsbach_init_update=full: ${_ji_gen} replaces jsbach.nc everywhere"
+                        mv ${_ji_gen} ${_ji_out}
+                        ;;
+                changed_cells)
+                        if [ ! -f "${_ji_cur}" ]; then
+                                echo " !!! current JSBACH init file not found: ${FORCING_DIR_jsbach}/jsbach.nc"
+                                echo " S T O P  42"
+                                exit 42
+                        fi
+                        echo "                -   jsbach_init_update=changed_cells: ${_ji_gen} only where glac changed against"
+                        echo "                    ${_ji_cur}"
+                        typeset _ji_orog_mask=""
+                        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                                if [ -s "${COUPLE_DIR}/mask_oro_update.nc" ]; then
+                                        _ji_orog_mask="${COUPLE_DIR}/mask_oro_update.nc"
+                                elif [ -s "${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc" ]; then
+                                        _ji_orog_mask="${COUPLE_DIR}/mask_oro_changed_${RES_echam}grid.nc"
+                                elif [ -s "${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc" ]; then
+                                        _ji_orog_mask="${COUPLE_DIR}/ice_domain_current_${RES_echam}grid.nc"
+                                fi
+                        fi
+                        if ! ( module load python3 >/dev/null 2>&1
+                               if [ -n "${_ji_orog_mask}" ]; then
+                                       python3 ${FUNCTION_PATH}/../utils/jsbach_merge_changed_cells.py \
+                                               ${_ji_cur} ${_ji_gen} ${_ji_out} \
+                                               --orog-mask "${_ji_orog_mask}"
+                               else
+                                       python3 ${FUNCTION_PATH}/../utils/jsbach_merge_changed_cells.py \
+                                               ${_ji_cur} ${_ji_gen} ${_ji_out}
+                               fi ); then
+                                echo " !!! could not merge ${_ji_gen} into ${_ji_cur}"
+                                echo " S T O P  42"
+                                exit 42
+                        fi
+                        unset _ji_orog_mask
+                        rm -f ${_ji_gen}
+                        ;;
+                *)
+                        echo " !!! jsbach_init_update = >${JSBACH_INIT_UPDATE}<: only changed_cells or full"
+                        echo " S T O P  42"
+                        exit 42
+                        ;;
+        esac
+        unset _ji_gen _ji_out _ji_cur
         echo :> ${COUPLE_DIR}/jsbach_init_override_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.dat
         
         ############################################################################
@@ -784,475 +1982,91 @@ EOF
         add_to ${COUPLE_DIR}/jsbach_init_override_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.dat jsbach_init_override.dat config jsbach
 }
 
-set_glacial_mask_jsbach_update_restart_jsbach() {
-        echo; echo "                *   updating land cover fractions in jsbach restart file >>jsbach<<"
-        echo -e "\t\t-   Making a temporary directory to work in"
-        startdir=$(pwd)
-        if [ -d ${COUPLE_DIR}/update_land_cover_fractions ]; then
-                # Throw away the temporary working directory from last time to
-                # avoid merge problems in the next coupling iteration:
-                rm -rf ${COUPLE_DIR}/update_land_cover_fractions
+## @fn set_glacial_mask_jsbach_update_restarts()
+## GLOBAL. Update the packed JSBACH, veg, and optional Yasso restarts in place
+## via utils/jsbach_update_restarts.py (no Fortran unpack/pack pipeline needed).
+## Runs even on chunks without glacier-mask flips so elevation/orography_std_dev
+## stay synced and pre-existing trapped cells (laiMax_dyn <= 1e-4, rock_fract >= 1,
+## or newly repaired soil) are self-healed.
+set_glacial_mask_jsbach_update_restarts() {
+        echo; echo "                *   updating JSBACH, veg, and optional Yasso restart files"
+        typeset _js_new_init=${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc
+        typeset _js_old_init=$(readlink -f ${FORCING_DIR_jsbach}/jsbach.nc)
+        typeset _js_rst=$(readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc)
+        typeset _veg_rst=$(readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc)
+        typeset _yasso_rst=""
+        if [ -f "${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc" ]; then
+                _yasso_rst=$(readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_yasso.nc)
         fi
-        mkdir -p ${COUPLE_DIR}/update_land_cover_fractions; cd ${COUPLE_DIR}/update_land_cover_fractions
-        echo -e "\t\t-   determining where the glacial mask has advanced and retreated"
-        echo -e "\t\t-   New JSBACH Init File: ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc"
-        echo -e "\t\t-   Old JSBACH Init File: ${FORCING_DIR_jsbach}/jsbach.nc"
-        cdo -s -sub \
-            -selvar,glac ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-            -selvar,glac ${FORCING_DIR_jsbach}/jsbach.nc \
-            ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc 2>> ${COUPLE_DIR}/update_land_cover_fractions/cdo_stderr_ice2echam
-        
-        # Make two masks: one for glacial retreat, and one for glacial advance
-        cdo -s gtc,0 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc
-        cdo -s gtc,0 -mulc,-1 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc
-        sum_new_glaciers=$(cdo -s -output -fldsum -gtc,0 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        sum_new_land=$(cdo -s -output -fldsum -gtc,0 -mulc,-1 ${COUPLE_DIR}/update_land_cover_fractions/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        echo -e "\t\t- Total number of new glacial cells: >>>$sum_new_glaciers<<<"
-        echo -e "\t\t- Total number of new deglacial cells: >>>$sum_new_land<<<"
+        typeset _lctlib=${LCTLIB_FILE:-${FORCING_DIR_jsbach}/lctlib.def}
 
-        if [[ $sum_new_glaciers -eq 0 ]] && [[ $sum_new_land -eq 0 ]]; then
-                echo -e "\t\t- >>>INFO<<< No new land or new glaciers, this routine will be skipped..."
-                newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc)
-                ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_jsbach_restart_file.nc
-                return
+        if [ ! -f "${_js_rst}" ]; then
+                echo " !!! ice2echam: JSBACH restart not found: ${_js_rst}"
+                echo " S T O P  80"
+                exit 80
+        fi
+        if [ ! -f "${_veg_rst}" ]; then
+                echo " !!! ice2echam: veg restart not found: ${_veg_rst}"
+                echo " S T O P  80"
+                exit 80
+        fi
+        if [ ! -f "${_js_old_init}" ]; then
+                echo " !!! ice2echam: current JSBACH init file not found: ${_js_old_init}"
+                echo " S T O P  79"
+                exit 79
+        fi
+        if [ ! -f "${_js_new_init}" ]; then
+                echo " !!! ice2echam: new JSBACH init file not found: ${_js_new_init}"
+                echo " S T O P  79"
+                exit 79
+        fi
+        if [ ! -f "${_lctlib}" ]; then
+                echo " !!! no lctlib.def (${_lctlib}); set LCTLIB_FILE."
+                echo " !!! Without it deglaciated cells keep laiMax_dyn = 0 and never grow vegetation."
+                echo " S T O P  79"
+                exit 79
         fi
 
-        newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc)
-        # Make a backup copy
-        #cp $(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc) ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach_backup_$(date +%Y%m%d%H%M%S).nc
-        cp ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach_backup_$(date +%Y%m%d%H%M%S).nc
-        echo -e "\t\t- Unpacking JSBACH restart file: $newest_jsbach_restart_file"
-        # Ensure that the unpack binary is here:
-        if [ ! -f unpack ]; then
-                if [ -f ${FUNCTION_PATH}/../utils/unpack ]; then
-                        #cp -v ${FUNCTION_PATH}/../utils/unpack ${COUPLE_DIR}/
-                        cp -v ${FUNCTION_PATH}/../utils/unpack .
-                elif [ -f ${FUNCTION_PATH}/../utils/install_jsbach_pack_unpack.sh ]; then
-                        echo "                   install_jsbach_pack_unpack.sh found. Running installation ..."
-                        currentdir=$(pwd)
-                        cd ${FUNCTION_PATH}/../utils/
-                        ./install_jsbach_pack_unpack.sh ${MACHINE}
-                        cd ${currentdir}
-                        #cp -v ${FUNCTION_PATH}/../utils/unpack ${COUPLE_DIR}/
-                        cp -v ${FUNCTION_PATH}/../utils/unpack .
-                else
-                        echo -e "\t\t E R O R R --- unpack binary missing, don't know how to proceed"
-                        exit
-                fi
+        echo -e "\t\t-   Old JSBACH Init File: ${_js_old_init}"
+        echo -e "\t\t-   New JSBACH Init File: ${_js_new_init}"
+        echo -e "\t\t-   JSBACH Restart File:  ${_js_rst}"
+        echo -e "\t\t-   Veg Restart File:     ${_veg_rst}"
+        if [ -n "${_yasso_rst}" ]; then
+                echo -e "\t\t-   Yasso Restart File:   ${_yasso_rst}"
         fi
-        
-        echo " *** unpack binary found here: $(pwd) " 2>&1 > ${COUPLE_DIR}/unpack_script_stdout_stderr
-        
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} ./
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc ./
-        echo -e "\t\t- Running unpack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/unpack_file.ksh"
-        echo -e "\t\t- Restart File: $(basename ${newest_jsbach_restart_file})"
-        echo -e "\t\t- Mask file: $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        echo "$(module list)"
-        ${FUNCTION_PATH}/../utils/unpack_file.ksh \
-                $(basename $newest_jsbach_restart_file) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc) \
-                2>&1 > ${COUPLE_DIR}/unpack_script_stdout_stderr
 
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-        restartfile=2d_$(basename ${newest_jsbach_restart_file})
-        # 'cdo showvar' does not work for variables with more than three dimensiones
-        echo "ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '('"
-        variables=$(ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '(')
-        echo $variables
-
-        # Rename the "tiles" dimension to "time", since cdo can only handle 4D
-        # variables if one is called time. This will be corrected again below
-        ncrename -O -d tiles,time 2d_$(basename ${newest_jsbach_restart_file}) 
-        for var in ${variables}; do
-                ncks -O --no_abc \
-                        -v ${var} \
-                        2d_$(basename ${newest_jsbach_restart_file}) \
-                        2d_restart_${EXP_ID}_jsbach_${var}.nc
-
-                if [ ! -f 2d_restart_${EXP_ID}_jsbach_${var}.nc ]; then
-                        echo -e "\t\t !!! WARNING !!! -- no file for ${var}"
-                        echo -e "\t\t                    continue loop"
-                        continue
-                fi
-
-                # Keep the directory clean: make one directory for each variable:
-                here=$(pwd); mkdir -p ${var}; mv 2d_restart_${EXP_ID}_jsbach_${var}.nc ${var}; cd ${var}
-                echo -e "\t\t- Updating JSBACH restart file -- ${var}\n"
-                case ${var} in
-                        cover_fract | cover_fract_pot | veg_ratio)
-                                echo -e "\t\t- Need to set correct cover fractions for retreating and advancing glaciers for $var"
-                                # Split to all the land tiles
-                                #
-                                # NOTE: We use splitrec because we need to
-                                # split fake "timesteps" and not "layers" since
-                                # cdo can't handle 4D without time...remember
-                                # that tiles was renamed to time above.
-                                cdo -s splitrec 2d_restart_${EXP_ID}_jsbach_${var}.nc 2d_restart_${EXP_ID}_jsbach_${var}_tile
-                                mergelist=""
-                                for tile in $(ls 2d_restart_${EXP_ID}_jsbach_${var}_tile0000??.nc); do
-                                        case ${tile} in
-                                                2d_restart_${EXP_ID}_jsbach_${var}_tile000001.nc )
-                                                        echo -e "\t\t Glacier landpoints for ${var} on ${tile}"
-                                                        # New glaciers must have exactly 1 or keep the old value
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${tile} \
-                                                                ${tile}.tmp
-                                                        # New land must get 1e-10 or keep the old value
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                -mulc,1e-10 ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}.tmp \
-                                                                ${tile}
-
-                                                        ;;
-                                                2d_restart_${EXP_ID}_jsbach_${var}_tile000007.nc )
-                                                        echo -e "\t\t Tundra for ${var} on ${tile}"
-                                                        # New Glaciers need to be exactly 0 everywhere except on tile 1
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                -mulc,0 ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${tile} \
-                                                                ${tile}.tmp
-                                                        # New land gets the maximum allowed value
-                                                        # NOTE: This is only valid for 11 tiles!!
-                                                        # BUG(?): What about the negative values that appear here?
-                                                        cdo -s -subc,1e-9 \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}_maxveg.nc
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}_maxveg.nc \
-                                                                ${tile}.tmp \
-                                                                ${tile}
-                                                        ;;
-                                                *)
-                                                        echo -e "\t\t Nothing special for ${var} on ${tile}"
-                                                        # New glacial tiles get exactly 0
-                                                        cdo -s ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                -mulc,0 ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                                                ${tile} ${tile}.tmp
-                                                        # New land cells get 1e-10: smallest allowed minium
-                                                        cdo -s -ifthenelse \
-                                                                ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                -mulc,1e-10 ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                                                ${tile}.tmp \
-                                                                ${tile}
-                                                        ;;
-                                        esac
-                                        # Add the fake time axis after the case
-                                        # statement, since the ifthenelse
-                                        # clause might do strange things with
-                                        # the time axis otherwise:
-                                        tile_number=$(echo $tile | rev | cut -d_ -f1 | rev | sed s/tile// | sed s/\.nc//)
-                                        cdo -settaxis,${tile_number}-01-01,00:00:00 $tile ${tile}.time; mv ${tile}.time ${tile}
-                                        mergelist="$mergelist $tile"
-                                done
-                                cdo -s -O mergetime $mergelist ${var}.tmp
-                                # Ensure the name is correct
-                                cdo -s setvar,$var ${var}.tmp 2d_restart_${EXP_ID}_jsbach_${var}.nc
-                                ;;
-                        soil_moisture)
-                                echo -e "\t\t- Need to change soil moisture for $var"
-                                ;;
-                        layer_moisture)
-                                echo -e "\t\t- Need to change layer moisture for $var"
-                                # NOTE: The layer moisture can't exceed the
-                                # holding capacity, which changes under (new)
-                                # glacier cells. Since the glacial mask was
-                                # used to construct the jsbach.nc forcing file,
-                                # we use those values for new glacial cells:
-                                #
-                                # NOTE 2: the layer moisture variable is called
-                                # layer_moist in jsbach init file, not layer
-                                # moisture. Therefore, the setvar command needs
-                                # to rename it
-                                cdo -s -setvar,${var} -ifthenelse \
-                                        ${COUPLE_DIR}/update_land_cover_fractions/new_non_glaciers.nc \
-                                        -selvar,layer_moist ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-                                        2d_restart_${EXP_ID}_jsbach_${var}.nc 2d_restart_${EXP_ID}_jsbach_${var}.tmp
-                                cdo -s -setvar,${var} -ifthenelse \
-                                        ${COUPLE_DIR}/update_land_cover_fractions/new_glaciers.nc \
-                                        -selvar,layer_moist ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-                                       2d_restart_${EXP_ID}_jsbach_${var}.tmp 2d_restart_${EXP_ID}_jsbach_${var}.nc
-                                ;;
-                esac
-                cd $here
-        done
-        mergelist=""
-        for var in ${variables}; do
-                ncrename -d .time,tiles ${var}/2d_restart_${EXP_ID}_jsbach_${var}.nc 2>&1 >> ${COUPLE_DIR}/nco_stderr_ice2echam
-                mergelist="$mergelist ${var}/2d_restart_${EXP_ID}_jsbach_${var}.nc"
-        done
-        echo -e "\t\t- Creating merge list"
-        # For debugging:
-        #echo "Done constructing merge list and renaming time to tiles, these files will be merged"
-        #for f in $mergelist; do
-        #        ls -l $f
-        #done
-        # Merge with ncks, since cdo has issues:
-        echo -e "\t\t- Merging with ncks, as cdo has problems"
-        ofile=2d_restart_${EXP_ID}_jsbach_merged.nc
-        for f in $mergelist; do
-                ncks -A -h $f $ofile
-        done
-        echo -e "\t\t- Done merging, now we need to fix the tiles dimension to be limited again rather than unlimited"
-        # Turn "tiles" back to a limited dimension:
-        ncks --fix_rec_dmn tiles $ofile -o tmp; mv tmp $ofile
-        echo -e "\t\t- Finished with modification of variables, now we need to repack"
-        
-        # Ensure that the pack binary is here:
-        if [ ! -f pack ]; then
-                #if [ -f ${FUNCTION_PATH}..//utils/_build/pack ]; then
-                #        cp -v ${FUNCTION_PATH}..//utils/_build/pack .
-                if [ -f ${FUNCTION_PATH}/../utils/pack ]; then
-                        cp -v ${FUNCTION_PATH}/../utils/pack .
-                else
-                        echo -e "\t\t E R O R R --- pack binary missing, don't know how to proceed"
-                        exit
-                fi
+        if ! ( module load python3 >/dev/null 2>&1
+               if [ -n "${_yasso_rst}" ]; then
+                       python3 ${FUNCTION_PATH}/../utils/jsbach_update_restarts.py \
+                               --jsbach-restart "${_js_rst}" \
+                               --veg-restart "${_veg_rst}" \
+                               --yasso-restart "${_yasso_rst}" \
+                               --old-init "${_js_old_init}" \
+                               --new-init "${_js_new_init}" \
+                               --lctlib "${_lctlib}"
+               else
+                       python3 ${FUNCTION_PATH}/../utils/jsbach_update_restarts.py \
+                               --jsbach-restart "${_js_rst}" \
+                               --veg-restart "${_veg_rst}" \
+                               --old-init "${_js_old_init}" \
+                               --new-init "${_js_new_init}" \
+                               --lctlib "${_lctlib}"
+               fi ); then
+                echo " !!! jsbach_update_restarts.py failed"
+                echo " S T O P  79"
+                exit 79
         fi
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} .
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc .
-        echo -e "\t\t- Running pack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/pack_file.ksh"
-        echo -e "\t\t- Restart File: $(readlink -f ${ofile})"
-        echo -e "\t\t- Mask file: $(readlink -f ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        echo -e "\n\t\t - NOTE: Errors with >VARDIMIDS (value 2) is out of range (1:1)< can be ignored (maybe?)"
-        ${FUNCTION_PATH}/../utils/pack_file.ksh \
-                $(basename $ofile) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)
 
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-
-        mv 1d_$(basename $ofile) ${newest_jsbach_restart_file}
-        ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_jsbach_restart_file.nc
-        # Go back to the previous directory
-        cd ${startdir}
+        ln -sf "${_js_rst}" ${COUPLE_DIR}/latest_jsbach_restart_file.nc
+        ln -sf "${_veg_rst}" ${COUPLE_DIR}/latest_veg_restart_file.nc
+        unset _js_new_init _js_old_init _js_rst _veg_rst _yasso_rst _lctlib
 }
-
-set_glacial_mask_jsbach_update_restart_veg() {
-        echo; echo "                *   updating active and bare plant fractions in jsbach restart file >>veg<<"
-        echo -e "\t\t-   Making a temporary directory to work in"
-        startdir=$(pwd)
-        if [ -d ${COUPLE_DIR}/update_veg ]; then
-                # Throw away the temporary working directory from last time to
-                # avoid merge problems in the next coupling iteration:
-                rm -rf ${COUPLE_DIR}/update_veg
-        fi
-        mkdir -p ${COUPLE_DIR}/update_veg; cd ${COUPLE_DIR}/update_veg
-
-        # TODO: This next block is repeated code, it should be made it's own function
-        echo -e "\t\t-   determining where the glacial mask has advanced and retreated"
-        echo -e "\t\t-   New JSBACH Init File: ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc"
-        echo -e "\t\t-   Old JSBACH Init File: $(readlink ${FORCING_DIR_jsbach}/jsbach.nc)"
-        cdo -s -selvar,glac -sub \
-            ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc \
-            ${FORCING_DIR_jsbach}/jsbach.nc \
-            ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc 2>> ${COUPLE_DIR}/update_veg/cdo_stderr_ice2echam
-        # Make two masks: one for glacial retreat, and one for glacial advance
-        cdo -s gtc,0 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc ${COUPLE_DIR}/update_veg/new_glaciers.nc
-        cdo -s gtc,0 -mulc,-1 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc ${COUPLE_DIR}/update_veg/new_non_glaciers.nc
-        sum_new_glaciers=$(cdo -s -output -fldsum -gtc,0 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        sum_new_land=$(cdo -s -output -fldsum -gtc,0 -mulc,-1 ${COUPLE_DIR}/update_veg/jsbach_glac_diff.nc | tr -d "[:blank:]")
-        echo -e "\t\t- Total number of new glacial cells: >>>$sum_new_glaciers<<<"
-        echo -e "\t\t- Total number of new deglacial cells: >>>$sum_new_land<<<"
-
-        if [[ $sum_new_glaciers -eq 0 ]] && [[ $sum_new_land -eq 0 ]]; then
-                echo -e "\t\t- >>>INFO<<< No new land or new glaciers, this routine will be skipped..."
-                newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc)
-                ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_veg_restart_file.nc
-                return
-        fi
-
-        newest_jsbach_restart_file=$(readlink ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc)
-        # Make a backup copy
-        cp ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg_backup_$(date +%Y%m%d%H%M%S).nc
-        echo -e "\t\t- Unpacking JSBACH restart file: $newest_jsbach_restart_file"
-        # Ensure that the unpack binary is here:
-        if [ ! -f unpack ]; then
-                #if [ -f ${FUNCTION_PATH}..//utils/_build/unpack ]; then
-                #        cp -v ${FUNCTION_PATH}..//utils/_build/unpack ./
-                if [ -f ${FUNCTION_PATH}/../utils/unpack ]; then
-                        cp -v ${FUNCTION_PATH}/../utils/unpack ./
-                else
-                        echo -e "\t\t E R O R R --- unpack binary missing, don't know how to proceed"
-                        exit
-                fi
-        fi
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} ./
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc ./
-        echo -e "\t\t- Running unpack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/unpack_file.ksh"
-        echo -e "\t\t- Restart File: $(basename ${newest_jsbach_restart_file})"
-        echo -e "\t\t- Mask file: $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        ${FUNCTION_PATH}/../utils/unpack_file.ksh \
-                $(basename $newest_jsbach_restart_file) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc) \
-                2>&1 > ${COUPLE_DIR}/unpack_veg_script_stdout_stderr
-
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-        restartfile=2d_$(basename ${newest_jsbach_restart_file})
-        # 'cdo showvar' does not work for variables with more than three dimensiones
-        echo "ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '('"
-        variables=$(ncdump -h ${restartfile} | grep 'double ' | cut -f 2 -d ' ' | cut -f1 -d '(')
-        echo $variables
-
-        for var in ${variables}; do
-                ncks -O --no_abc \
-                        -v ${var} \
-                        2d_$(basename ${newest_jsbach_restart_file}) \
-                        2d_restart_${EXP_ID}_veg_${var}.nc
-
-                # The following can be turned into an exit if needed:
-                if [ ! -f 2d_restart_${EXP_ID}_veg_${var}.nc ]; then
-                        echo -e "\t\t !!! WARNING !!! -- no file for ${var}"
-                        echo -e "\t\t                    continue loop"
-                        continue
-                fi
-
-                # Keep the directory clean: make one directory for each variable:
-                here=$(pwd); mkdir -p ${var}; mv 2d_restart_${EXP_ID}_veg_${var}.nc ${var}; cd ${var}
-                echo -e "\t\t- Updating JSBACH restart file -- ${var}\n"
-                case ${var} in
-                        bare_fpc )
-                                # For bare fpc, we need the fraction of "bare" under glaciers to be 1
-                                cdo -s ifthenelse \
-                                        ${COUPLE_DIR}/update_veg/new_glaciers.nc \
-                                        ${COUPLE_DIR}/update_veg/new_glaciers.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.tmp
-                                # Over newly deglaciated tiles, we put 95% bare soil
-                                cdo -s ifthenelse \
-                                        ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                        -mulc,0.95 ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                        2d_restart_${EXP_ID}_veg_${var}.tmp \
-                                        2d_restart_${EXP_ID}_veg_${var}.nc
-                                cdo -s -setvar,$var 2d_restart_${EXP_ID}_veg_${var}.nc ${var}.tmp
-                                mv ${var}.tmp 2d_restart_${EXP_ID}_veg_${var}.nc
-                                ;;
-                        act_fpc )
-                                # NOTE: No correction is applied under
-                                # new_glaciers, this is automatically taken
-                                # care of by JSBACH internally.
-                                #
-                                # For active plant cover fraction, we put 0 on
-                                # all tiles except tundra (tile 7) which gets
-                                # 5%.
-                                #
-                                # Split up the levels
-                                cdo -s splitlevel 2d_restart_${EXP_ID}_veg_${var}.nc 2d_restart_${EXP_ID}_veg_${var}_tile
-                                mergelist=""
-                                for tile in $(ls 2d_restart_${EXP_ID}_veg_${var}_tile0000??.nc); do
-                                        # NOTE: The period before the old
-                                        # dimension name, sfc, indicates
-                                        # optional presence of the dimension
-                                        # (ncrename -d renames dimensions). It
-                                        # seems as if the variable sometimes
-                                        # has the correct dimension name tiles
-                                        # (or maybe my test case was incorrect
-                                        # and had the dimension name sfc). To
-                                        # overcome this, we simply ensure that
-                                        # if sfc is the dimension name, it
-                                        # should be renamed to tiles, and if
-                                        # this is already the case, do nothing:
-                                        ncrename -d .sfc,tiles $tile
-                                        case ${tile} in
-                                                2d_restart_${EXP_ID}_veg_${var}_tile000007.nc )
-                                                        echo -e "\t\t- Setting 5% initial cover of tundra for new deglacial cells"
-                                                        # For the tundra tile
-                                                        cdo -v -setvar,$var -ifthenelse \
-                                                                ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                                                -mulc,0.05 ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                                                2d_restart_${EXP_ID}_veg_${var}_tile000007.nc \
-                                                                2d_restart_${EXP_ID}_veg_${var}_tile000007.tmp
-                                                        mv 2d_restart_${EXP_ID}_veg_${var}_tile000007.tmp 2d_restart_${EXP_ID}_veg_${var}_tile000007.nc
-                                                        ;;
-                                                * )
-                                                        # For all other tiles:
-                                                        cdo -s -setvar,$var -ifthenelse \
-                                                                ${COUPLE_DIR}/update_veg/new_non_glaciers.nc \
-                                                                -mulc,0.0 ${COUPLE_DIR}/update_veg/new_glaciers.nc \
-                                                                ${tile} ${tile}.tmp
-                                                        mv ${tile}.tmp ${tile}
-                                                        ;;
-                                        esac
-                                        mergelist="$mergelist $tile"
-                                done
-                                mkdir pre_merge
-                                cp $mergelist pre_merge
-                                echo -e "\t\t >>> PG DEBUG: Command for merging will be: cdo -v -O merge $mergelist ${var}.tmp"
-                                echo -e "\t\t >>> PG DEBUG: The files in merglist ($mergelist) have been copied here:"
-                                echo -e "\t\t >>> PG DEBUG: pre_merge -- directory contents:"
-                                ls -ratlh pre_merge
-                                cdo -v -O merge $mergelist ${var}.tmp
-                                mv -v ${var}.tmp 2d_restart_${EXP_ID}_veg_${var}.nc
-                                # NOTE: Same as above...not sure why this is needed twice??
-                                ncrename -d .sfc,tiles 2d_restart_${EXP_ID}_veg_${var}.nc
-                                ;;
-                esac
-                cd $here
-        done
-        mergelist=""
-        for var in ${variables}; do
-                mergelist="$mergelist ${var}/2d_restart_${EXP_ID}_veg_${var}.nc"
-        done
-        echo -e "\t\t- Creating merge list"
-        # For debugging:
-        #echo "Done constructing merge list and renaming time to tiles, these files will be merged"
-        #for f in $mergelist; do
-        #        ls -l $f
-        #done
-        # Merge with ncks, since cdo has issues:
-        echo -e "\t\t- Merging with ncks, as cdo has problems"
-        ofile=2d_restart_${EXP_ID}_veg_merged.nc
-        for f in $mergelist; do
-                ncks -A -h $f $ofile
-        done
-        echo -e "\t\t- Finished with modification of variables, now we need to repack"
-        # Ensure that the pack binary is here:
-        if [ ! -f pack ]; then
-                if [ -f ${FUNCTION_PATH}/../utils/pack ]; then
-                        cp -v ${FUNCTION_PATH}/../utils/pack .
-                else
-                        echo -e "\t\t E R O R R --- pack binary missing, don't know how to proceed"
-                        exit
-                fi
-        fi
-        # Copy the files here:
-        cp ${newest_jsbach_restart_file} .
-        cp ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc .
-        echo -e "\t\t- Running pack binary with arguments:"
-        echo -e "\t\t- Script: ${FUNCTION_PATH}/../utils/pack_file.ksh"
-        echo -e "\t\t- Restart File: $(readlink -f ${ofile})"
-        echo -e "\t\t- Mask file: $(readlink -f ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)"
-        echo -e "\n\t\t - NOTE: Errors with >VARDIMIDS (value 2) is out of range (1:1)< can be ignored (maybe?)"
-        ${FUNCTION_PATH}/../utils/pack_file.ksh \
-                $(basename $ofile) \
-                $(basename ${COUPLE_DIR}/jsbach_init_file_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc)
-
-        echo -e "\t\t- Listing files after program execution:"
-        ls -ratl
-
-        mv 1d_$(basename $ofile) ${newest_jsbach_restart_file}
-        ln -sf ${newest_jsbach_restart_file} ${COUPLE_DIR}/latest_veg_restart_file.nc
-        # Go back to the previous directory
-        cd ${startdir}
-}
-## @fn update_land_runoff_select_glacial_discharge() 
+## @fn update_land_runoff_select_glacial_discharge()
+## PER DOMAIN.
 update_land_runoff_select_glacial_discharge() {
-        echo; echo "                *   selecting glacial discharge from ice_file_for_atmosphere.nc"
-        cdo -s -selvar,${ice_mass_loss_varname} ${COUPLE_DIR}/ice_file_for_atmosphere.nc ${COUPLE_DIR}/ice_discharge.nc
+        ice_domain_require_selected update_land_runoff_select_glacial_discharge
+        echo; echo "                *   selecting glacial discharge from ice_file_for_atmosphere.nc (${ICE_DOMAIN})"
+        cdo -s -selvar,${ice_mass_loss_varname} ${ICE_COUPLE_DIR}/ice_file_for_atmosphere.nc ${ICE_COUPLE_DIR}/ice_discharge.nc
 }
 
 
@@ -1261,43 +2075,12 @@ update_land_runoff_fill_missing() {
         echo; echo "                *   filling non-pism areas with 0"
         ifile=${COUPLE_DIR}/ice_discharge_${RES_echam}grid.nc
         ofile=${COUPLE_DIR}/gfw_atmo.nc
-        change_lonlat $ifile $ice_mass_loss_varname
+        # lat/lon order was already fixed per domain, before the reduction.
         # multiply by -1 to get signs correct (in ice sheet, ice mass gain is positive, loss is negative
         # in the atmosphere, loss should be positive, gain should be negative)
         # PG: Fix for way too much water:
         # Divide by minus 1000; oasis gives m/s to FESOM, not kg/m2/s.
         cdo -s mulc,-1 -divc,1000 -setmisstoc,0 $ifile $ofile
-}
-
-distribute_total_discharge_over_ocean() {
-#        echo; echo "                *   integrate discharge over echam grid"
-        ifile1=${COUPLE_DIR}/ice_discharge_${RES_echam}grid.nc
-        ifile2=${COUPLE_DIR}/ice_discharge_${RES_echam}grid.gridarea.nc
-#        ofile=${COUPLE_DIR}/ice_discharge_${RES_echam}grid.fldsum.nc
-        cdo -s gridarea ${ifile1} ${ifile2}
-#        cdo -s fldsum -mul ${ifile1} ${ifile2} ${ofile}
-        CELL_AREA_FESOM_FILE=${CELL_AREA_FESOM_FILE:-"fesom.mesh.diag.nc"}
-        echo; echo "            * Start apply_hosing_correction.py with: $ifile1 $ifile2 ${MESH_PATH_FESOM}/${CELL_AREA_FESOM_FILE} ${HOSING_FILE_LANDICE_LOSS} "
-        module load python3
-        echo " * HOSING_FILE_LANDICE_LOSS = ${HOSING_FILE_LANDICE_LOSS}"
-        if [ -f "${HOSING_FILE_LANDICE_LOSS}/landice_yearly_mass_loss.out" ]; then
-            rm ${HOSING_FILE_LANDICE_LOSS}/landice_yearly_mass_loss.out
-        fi
-
-        python ${FUNCTION_PATH}/../utils/apply_hosing_correction.py "$ifile1" "$ifile2" "${MESH_PATH_FESOM}/${CELL_AREA_FESOM_FILE}" "${HOSING_FILE_LANDICE_LOSS}"
-        module unload python3
-        echo; echo "            * Finished apply_hosing_correction.py "
-#
-#        
-#        ifile=${COUPLE_DIR}/ice_discharge_${RES_echam}grid.fldsum.nc
-#        ofile=${COUPLE_DIR}/ice_discharge_${RES_echam}grid.fldsum.flux.nc
-#        echo; echo "                *   evenly spread discharge over ocean with total node area = ${TOTAL_NODE_AREA}"
-#        cdo -f divc,${TOTAL_NODE_AREA} ${ifile} ${ofile} 
-#        TOTAL_DISCHARGE=$( ncdump ${ofile} | awk '/total_ice_mass_loss_flux =/{getline; print}' | tr -d ";" | xargs )
-#        
-#        echo; echo "                *   write to ${HOSING_FILE_LANDICE_LOSS}"i
-#        echo 1 > ${HOSING_FILE_LANDICE_LOSS}
-#        echo ${TOTAL_DISCHARGE} >> ${HOSING_FILE_LANDICE_LOSS}
 }
 
 ## @fn update_land_runoff_prepare_for_oasis() 
@@ -1306,6 +2089,13 @@ update_land_runoff_prepare_for_oasis() {
         ifile=${COUPLE_DIR}/gfw_atmo.nc
         ofile=${COUPLE_DIR}/gfw_atmo_${CHUNK_START_DATE_echam}-${CHUNK_END_DATE_echam}.nc 
         ncrename -v total_ice_mass_loss_flux,gfw_atmo $ifile tmp; mv tmp $ifile
+        # update_land_runoff_fill_missing turned PISM's mass flux (kg m-2 s-1,
+        # gain positive) into water (divided by 1000, sign flipped): fix the
+        # attributes the ice mass flux brought along.
+        ncatted -O -h -a units,gfw_atmo,o,c,"m s-1" \
+                -a standard_name,gfw_atmo,d,, \
+                -a long_name,gfw_atmo,o,c,"glacial freshwater flux to the HD model (water equivalent, ice-sheet mass loss positive)" \
+                $ifile
         ncrename -d lon,nx $ifile tmp; mv tmp $ifile
         ncrename -d lat,ny $ifile tmp; mv tmp $ifile
         ncks -A ${FUNCTION_PATH}/../utils/axis_366.nc $ifile
@@ -1354,6 +2144,29 @@ update_land_runoff_set_namelist_modifications_next_jsbach_run() {
         add_to ${jsbach_variable_modify_file} jsbach_namelist_switches.dat config jsbach
 }
 
+## @fn ice_griddes_has_corners()
+## @brief Whether an ice grid description carries cell corner coordinates.
+##
+## Conservative remapping (remapcon*, remapycon*, remaplaf) needs cell corners;
+## bilinear and friends only need cell centres. Not every ice grid provides
+## them -- the Antarctic 8 km griddes in the PISM pool, for instance, has only
+## centres, while the Greenland one carries xbounds/ybounds.
+##
+## The griddes can be tens of MB, so the answer is cached for the file that was
+## asked about last; regrid_to_echam asks repeatedly within one domain.
+ice_griddes_has_corners() {
+        typeset _gd=$1
+        if [ "x${_ice_griddes_checked}" != "x${_gd}" ]; then
+                _ice_griddes_checked=${_gd}
+                if grep -qm1 -E '^[[:space:]]*(xbounds|ybounds)' "${_gd}" 2>/dev/null; then
+                        _ice_griddes_corners=1
+                else
+                        _ice_griddes_corners=0
+                fi
+        fi
+        [ "x${_ice_griddes_corners}" = "x1" ]
+}
+
 ## @fn regrid_to_echam() 
 regrid_to_echam() { 
         FILENAME=$1
@@ -1362,11 +2175,41 @@ regrid_to_echam() {
     if [[ "x$remapper" == "x" ]]; then
 		remapper=remapcon2
 	fi
+        typeset _r2e_griddes=${ICE_COUPLE_DIR:-${COUPLE_DIR}}/ice.griddes
+        # Fall back per domain when the grid cannot support the conservative
+        # operator. cdo would otherwise abort with "Source grid cell corner
+        # coordinates missing!", leave no output, and the missing *_${RES}grid.nc
+        # would only surface much later as a pile of nco file-not-found errors.
+        case ${remapper} in
+        remapcon|remapcon2|remapycon|remapycon2|remaplaf)
+                if ! ice_griddes_has_corners "${_r2e_griddes}"; then
+                        echo "                !   ${remapper} needs cell corner coordinates, which"
+                        echo "                !     ${_r2e_griddes}"
+                        echo "                !   does not carry -- using remapbil for $(basename ${FILENAME})."
+                        echo "                !   NOTE: remapbil is not conservative. Stage an ice.griddes"
+                        echo "                !   with xbounds/ybounds for this domain to keep it conservative."
+                        remapper=remapbil
+                fi
+                ;;
+        esac
 	echo "                -   regridding $FILENAME to echam ${RES} grid with $remapper"
         cdo -s -P 28 \
                 -$remapper,${RES}grid \
-                -setgrid,${COUPLE_DIR}/ice.griddes \
+                -setgrid,${_r2e_griddes} \
                 $FILENAME ${FILENAME%.*}_${RES}grid.nc
+
+        # A failed remap used to be silent; the cascade of downstream nco errors
+        # did not name this step.
+        if [ ! -s "${FILENAME%.*}_${RES}grid.nc" ]; then
+                echo ""
+                echo " !!! Regridding produced no output:"
+                echo " !!!   in  : ${FILENAME}"
+                echo " !!!   out : ${FILENAME%.*}_${RES}grid.nc"
+                echo " !!!   grid: ${_r2e_griddes}  (remapper ${remapper})"
+                echo " S T O P  47"
+                exit 47
+        fi
+        unset _r2e_griddes
 }
 
 ## @fn set_in_jsbach_restart_file() 
@@ -1411,6 +2254,22 @@ set_in_jsbach_restart_file() {
                         tmp
                cp ${RESTART_FILE} ${RESTART_FILE%.*}_backup_before_replace_${TARGET_VARNAME}_$(date +%Y%m%d%H%M%S).nc
                mv tmp ${RESTART_FILE}
+        fi
+}
+
+## @fn drop_time_dimension()
+## Removes the time dimension (length 1) from $1 -- only if there is one.
+## The files this is used on normally have none; the old
+##     ncwa -a time $f tmp; mv tmp $f
+## then failed ("ncwa: ERROR no variables fit criteria", "mv: cannot stat
+## 'tmp'") and, had a stale "tmp" been lying in the working directory, would
+## have moved that over $f. A failing ncwa now leaves $f untouched.
+drop_time_dimension() {
+        typeset _dtd_f=$1
+        if ncdump -h "${_dtd_f}" | grep -qE '^[[:space:]]+time = '; then
+                ncwa -O -a time "${_dtd_f}" "${_dtd_f}.notime.nc" \
+                        && mv "${_dtd_f}.notime.nc" "${_dtd_f}"
+                rm -f "${_dtd_f}.notime.nc"
         fi
 }
 

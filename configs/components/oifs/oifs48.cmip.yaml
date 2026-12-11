@@ -167,7 +167,7 @@ oifs:
                     NAERAD:
                         NO3CMIP: 7
                         CO3DATADIR: '${cmip7_data_dir}'
-                        CCMIP_STRAT_FULL: '${cmip7_data_dir}/strat_aer/CMIP7_stratospheric_aerosols_opt_EC_EARTH_historical_1750-2023_2-2-1_${levels}.nc'
+                        CCMIP_STRAT_FULL: '${cmip7_data_dir}/strat_aer/CMIP7_stratospheric_aerosols_opt_EC_EARTH_historical-scenario_1750-2100_2-2-2_${levels}.nc'
                         CCMIP_STRAT_FULL_CLIM: '${cmip7_data_dir}/strat_aer/CMIP7_stratospheric_aerosols_opt_EC_EARTH_climatology2-2-1_${levels}.nc'
                     NAEPHY:
                         LRDALB: False

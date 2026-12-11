@@ -47,3 +47,35 @@ def test_submit_propagates_signal_termination():
         with pytest.raises(SystemExit) as excinfo:
             resubmit.submit(config)
     assert excinfo.value.code == expected
+
+
+def _iterative_config(tmp_path):
+    return {
+        "general": {
+            "expid": "exp",
+            "setup_name": "awiesm",
+            "experiment_log_dir": str(tmp_path),
+            "original_config": {"model1": {}, "model2": {}},
+        },
+        "model1": {"setup_name": "awiesm"},
+        "model2": {"setup_name": "pism_nh"},
+    }
+
+
+@pytest.mark.parametrize(
+    "last_line, done",
+    [
+        (" 2026-12-10 18:03:15.745 | PROGRESS | Experiment over\n", True),
+        ("# Experiment over\n", True),
+        (" 2026-12-10 18:02:45.618 | PROGRESS | observe_couple_out 3 - start\n", False),
+    ],
+)
+def test_end_of_experiment_all_models_reads_the_other_log(tmp_path, last_line, done):
+    (tmp_path / "exp_pism_nh.log").write_text(
+        " 2026-12-10 17:50:37.593 | PROGRESS | compute 3 - start\n" + last_line
+    )
+    assert resubmit.end_of_experiment_all_models(_iterative_config(tmp_path)) is done
+
+
+def test_end_of_experiment_all_models_without_other_log(tmp_path):
+    assert resubmit.end_of_experiment_all_models(_iterative_config(tmp_path)) is False

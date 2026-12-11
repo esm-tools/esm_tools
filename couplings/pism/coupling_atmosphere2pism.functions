@@ -548,6 +548,9 @@ ic_atm2pism_write_elev_hi() {
                 ${cdo} -s ${_sel_last} -selvar,usurf ${INPUT_FILE_pism} \
                         ${ICE_COUPLE_DIR}/elev_hi.nc 2>> ${ICE_COUPLE_DIR}/cdo_stderr_atm2pism
         else
+                # PISM's own frame (no file -> sea level 0): elev_hi is compared with
+                # PISM's usurf, which is relative to the datum, not to the sea level
+                # PISM runs with (sea_level_coupling).
                 _orog_expr=$(pism_surface_elevation_expr usurf)
                 echo "                -  deriving PISM surface height (${orog_surface_definition:-physical}): ${_orog_expr}"
                 if [ "x${orog_surface_definition:-physical}" == "xthk_plus_topg" ]; then

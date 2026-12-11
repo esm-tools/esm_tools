@@ -66,7 +66,7 @@ oifs:
                             NAERAD:
                                 LCMIP_STRATAER_CMIP7: True
                                 LCMIP_STRATAER_BCKGD: False
-                                CCMIP_STRAT_FULL: '${cmip7_data_dir}/strat_aer/CMIP7_stratospheric_aerosols_opt_EC_EARTH_scenario_2022-2100_2-2-2_${levels}.nc'
+                                CCMIP_STRAT_FULL: '${cmip7_data_dir}/strat_aer/CMIP7_stratospheric_aerosols_opt_EC_EARTH_historical-scenario_1750-2100_2-2-2_${levels}.nc'
                 "scen7-vl":
                     add_namelist_changes:
                         fort.4:
@@ -75,7 +75,7 @@ oifs:
                             NAERAD:
                                 LCMIP_STRATAER_CMIP7: True
                                 LCMIP_STRATAER_BCKGD: False
-                                CCMIP_STRAT_FULL: '${cmip7_data_dir}/strat_aer/CMIP7_stratospheric_aerosols_opt_EC_EARTH_scenario_2022-2100_2-2-2_${levels}.nc'
+                                CCMIP_STRAT_FULL: '${cmip7_data_dir}/strat_aer/CMIP7_stratospheric_aerosols_opt_EC_EARTH_historical-scenario_1750-2100_2-2-2_${levels}.nc'
 
             add_namelist_changes:
                 fort.4:

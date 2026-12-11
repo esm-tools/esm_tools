@@ -292,7 +292,7 @@ xios:
     #
     # runtime setup
     #
-    setup_dir: "${model_dir}"
+    setup_dir: "${general.model_dir}"
     bin_dir: "${setup_dir}/bin"
 
     config_files:

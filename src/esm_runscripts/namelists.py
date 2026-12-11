@@ -488,9 +488,9 @@ class Namelist:
 
         Programmer Information
         ----------------------
-        A copy of the f90nml object representations of the namelists is stored
-        under the dictionary key "namelist_objs", as a dictionary of
-        ("namelist_name", f90nml_objfect) key/value pairs.
+        The f90nml object representations of the namelists remain available
+        under ``mconfig["namelists"]``, as a dictionary of
+        ("namelist_name", f90nml_object) key/value pairs.
 
         Warning
         -------
@@ -508,15 +508,11 @@ class Namelist:
         mconfig : dict
             The modified configuration.
         """
-        all_nmls = {}
-
         for nml_name, nml_obj in mconfig.get("namelists", {}).items():
             with open(
                 os.path.join(mconfig["thisrun_config_dir"], nml_name), "w"
             ) as nml_file:
                 nml_obj.write(nml_file)
-            all_nmls[nml_name] = nml_obj  # PG: or a string representation?
-        mconfig["namelist_objs"] = all_nmls
         if verbose:
             mconfig = Namelist.nmls_output(mconfig)
         return mconfig

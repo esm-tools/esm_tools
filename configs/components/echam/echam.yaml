@@ -166,7 +166,7 @@ echam:
     lgfw: False
     lupdate_orography: False
     # River routes of the HD model that follow the ice sheets in iterative
-    # coupling (couplings/flexible_ice_domain_coupling, coupling_ice2hd):
+    # coupling (couplings/echam/coupling_ice2hd.functions):
     # none | changed_catchments | full. hdmodel.yaml then reads
     # couple/latest_hdpara.nc from the second chunk on.
     river_routing: none

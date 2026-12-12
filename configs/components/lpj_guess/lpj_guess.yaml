@@ -195,6 +195,14 @@ lpj_guess:
             branch: 4.1.19
             install_bins: build/guess
             executable: guess
+        # Release tag (4.1.19 plus 1c2eb0d), used by awiesm3 v3.5.2-cc: prescribed_CO2 reads the
+        # CMIP CO2 file in coupled concentration-driven runs instead of the diagnostic tracer.
+        4.1.20:
+            runscript_name: run_coupled_4_1_2.ins
+            git-repository: https://git.smhi.se/jan.streffing/lpjg-4.1.git
+            branch: 4.1.20
+            install_bins: build/guess
+            executable: guess
 
 
     # Automatically select the source code for esm_master if the command is operating

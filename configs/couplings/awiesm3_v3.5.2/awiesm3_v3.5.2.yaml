@@ -1,4 +1,4 @@
-# AWI-ESM3 v3.5.2 and v3.5.2-cc: every component pinned to a release tag.
+# AWI-ESM3 v3.5.2: every component pinned to a release tag (v3.5.2-cc: awiesm3_v3.5.2-cc).
 # The moving line is awiesm3_develop (v3.5, develop*).
 components:
 - xios-2.5.6

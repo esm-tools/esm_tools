@@ -25,6 +25,8 @@ onepcCO2: {{lpj_guess.onepcCO2 | default(false) | lower}}
 
 # Fixed year settings (integer, -1 = disabled)
 fixed_CO2: {{lpj_guess.fixed_CO2 | default(-1)}}
+# coupled (TM5) but concentration-driven: CO2 from co2_file, not from OASIS
+prescribed_CO2: {{lpj_guess.prescribed_co2 | default(false) | lower}}
 fixed_ndep: {{lpj_guess.fixed_ndep | default(-1)}}
 fixed_LU: {{lpj_guess.fixed_landuse_year | default(lpj_guess.fixed_LU) | default(-1)}}
 {% if lpj_guess.one_time_LU_transfer | default(false) %}

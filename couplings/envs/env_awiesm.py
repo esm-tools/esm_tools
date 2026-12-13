@@ -168,6 +168,9 @@ def prepare_environment(config):
             "SEA_LEVEL_SELEN_IROT": config["general"].get("sea_level_selen_rotation", 2),
             "SEA_LEVEL_SELEN_ITERATIONS": str(config["general"].get("sea_level_selen_iterations", "2,2")),
             "SEA_LEVEL_SELEN_THREADS": config["general"].get("sea_level_selen_threads", 16),
+            # SELEN's state: present-day Earth + the coupled load (anomaly) or
+            # PISM's own bed and ice inside the domains (pism), RUNNING.md 4a
+            "SEA_LEVEL_SELEN_STATE": str(config["general"].get("sea_level_selen_state", "anomaly")),
             "ECHAM_ALBEDO_ON_GLACIERS": config["echam"].get("albedo_on_glaciers", 0.7),
             "ECHAM_GLACIAL_THRESHOLD": config["echam"].get("glacial_threshold", 0.5),
             "paleo_time": config["echam"].get("paleo_time", "pi"),

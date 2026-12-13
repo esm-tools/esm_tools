@@ -253,6 +253,10 @@ ice2sealevel_selen_check_options() {
         for _sco_v in ebu.dat ebg.dat ebv.dat gamma-REV.dat; do
                 [ -s ${SEA_LEVEL_SELEN_GF_DIR}/${_sco_v} ] || _sco_bad="${_sco_bad} ${SEA_LEVEL_SELEN_GF_DIR}/${_sco_v}"
         done
+        case "x${SEA_LEVEL_SELEN_STATE:-anomaly}" in
+                xanomaly|xpism) ;;
+                *) _sco_bad="${_sco_bad} sea_level_selen_state(${SEA_LEVEL_SELEN_STATE}: anomaly or pism)" ;;
+        esac
         for _sco_v in "${SEA_LEVEL_SELEN_INTERVAL}" "${SEA_LEVEL_SELEN_RES}" "${SEA_LEVEL_SELEN_LMAX}" \
                       "${SEA_LEVEL_SELEN_THREADS}"; do
                 case "${_sco_v}" in
@@ -296,7 +300,7 @@ ice2sealevel_selen_update() {
                         --interval ${SEA_LEVEL_SELEN_INTERVAL} --res ${SEA_LEVEL_SELEN_RES:-44} \
                         --lmax ${SEA_LEVEL_SELEN_LMAX:-128} --nv ${SEA_LEVEL_SELEN_NV:-5} \
                         --irot ${SEA_LEVEL_SELEN_IROT:-2} --iterations $(echo ${SEA_LEVEL_SELEN_ITERATIONS:-2,2} | tr ',' ' ') \
-                        --threads ${SEA_LEVEL_SELEN_THREADS:-16} \
+                        --threads ${SEA_LEVEL_SELEN_THREADS:-16} --state ${SEA_LEVEL_SELEN_STATE:-anomaly} \
                         --report ${COUPLE_DIR}/${SEA_LEVEL_DIR_NAME}/selen_report.txt 2>&1)
         _ss_rc=$?
         echo "${_ss_msg}" | sed 's/^/                -   /'

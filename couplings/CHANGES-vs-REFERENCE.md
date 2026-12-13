@@ -609,6 +609,17 @@ you compare against `feat/pism_coupling_clean_up_and_merge` as it stands.
     `-sea_level constant,delta_sl_2d`. New:
     `sealevel/coupling_sealevel.functions`, `utils/sea_level_barystatic.py`,
     `utils/sea_level_selen.py`. RUNNING.md §4a.
+24. **SELEN can start from PISM's own state** (`sea_level_selen_state`, new,
+    default `anomaly` = unchanged). With `pism`, the pixels inside the ice
+    domains get PISM's bed at the start of the coupled run as SELEN's
+    topography and, at every step, an ice column that gives exactly PISM's ice
+    above flotation under SELEN's grounding rule. SELEN then decides grounding
+    and shorelines itself, so results no longer depend on the length of the
+    run, and a glacial start has its own coasts. `utils/sea_level_selen.py`
+    (`pixel_sums`, `pixel_columns`, `state_pixels`, `write_topo_pix`,
+    `run_selen(state=...)`, `step --state`), `envs/env_awiesm.py`,
+    `sealevel/coupling_sealevel.functions` (option check, exit 56).
+    RUNNING.md §4a.
 
 ---
 

@@ -617,6 +617,31 @@ What SELEN gets:
 SELEN cannot continue a run. Every step solves the whole history again; the
 history is kept in `${couple_dir}/sealevel/selen_load.nc`.
 
+**SELEN's state (`sea_level_selen_state`).** Two ways to give SELEN the ice:
+
+- `anomaly` (default, as above): SELEN's present-day Earth plus the coupled
+  load change. The set of pixels kept grounded is the union over all steps
+  SELEN is handed, so an earlier step's result depends on how long the run
+  is: each coupling re-solves the history with the set known then, and a run
+  over the whole history later gives slightly different values (0.08 mm in
+  the alltest replay, 4–9 mm at steps 1–3 for the LIG run H133, where ice
+  comes and goes over today's ocean). The start is today's Earth: right for
+  present-day Greenland and Antarctica, wrong for a glacial start (today's
+  coasts, today's ice).
+- `pism`: inside the ice domains SELEN gets PISM's own state, with ETOPO and
+  ICE-6G outside. The pixels whose area PISM's grid covers by more than half
+  take the area mean of PISM's bed at the start of the coupled run (relative
+  to its fixed sea level) as `topo.pix`, and an ice column at every step built
+  so that SELEN's grounding rule (ocean where `topo + 0.931 h < 0`) gives
+  exactly PISM's ice above flotation in the pixel: `h = h_af + depth·1000/931`
+  where PISM has grounded ice, floating (no load) elsewhere. SELEN then
+  decides grounding and moves shorelines itself: no forced set, results do not
+  depend on the run length (bit-identical in the tests), a deglaciating marine
+  basin floods, and a glacial start has its own coasts. The load equals
+  PISM's mass at every step (the step prints the check). Not covered: glacial
+  rebound still under way at the start (background GIA). History in
+  `selen_state.nc`; a run cannot switch states (the step stops).
+
 What PISM gets: `<domain>/latest_sea_level_forcing_2d.nc`, read through
 `-sea_level constant,delta_sl_2d`. PISM regrids it and keeps it until the
 next SELEN step. The field is the sea surface change, not the relative sea
@@ -641,6 +666,7 @@ level S = N − U:
 | `sea_level_selen_rotation` | `2` | 0 none, 1 classical, 2 revised rotation theory |
 | `sea_level_selen_iterations` | `2,2` | external, internal iterations |
 | `sea_level_selen_threads` | `16` | OpenMP threads (the couple-in runs inside the compute job) |
+| `sea_level_selen_state` | `anomaly` | `anomaly`: SELEN's present-day Earth plus the coupled load, pixels with a change kept grounded; `pism`: PISM's own bed and ice inside the domains, grounding decided by SELEN (glacial starts, ice on today's ocean). See above |
 
 Build (once): clone github.com/geodynamics/selen, then:
 1. `gunzip -k DATA/*.gz`;

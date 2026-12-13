@@ -34,6 +34,23 @@ step       (AWI-ESM side) add the load of step k for every domain, run SELEN
            over steps 0..k, write N(k) on each domain's grid to
            <domain>/latest_sea_level_forcing_2d.nc, and a report line.
 init-pism  (ice side, first couple_in) delta_SL = 0 on the PISM grid.
+
+States (step --state)
+---------------------
+anomaly    (default) SELEN's present-day Earth (ICE-6G, ETOPO 2022) plus the
+           coupled load change; pixels with a load change are kept grounded
+           (H_GROUNDED + dh) at all steps. That set is the union over the
+           history, so earlier steps depend on the length of the run.
+pism       inside the ice domains SELEN gets PISM's own state: the pixel means
+           of PISM's bed at the start of the coupled run (relative to its fixed
+           sea level) as topo.pix, and of PISM's ice at every step as full
+           columns in ice.pix; ETOPO and ICE-6G outside. SELEN decides
+           grounding itself (topo + RHOI/RHOW h < 0 is ocean), so there is no
+           forced set, results do not depend on the run length, and a glacial
+           start has its own coasts. Each pixel's column is built so that
+           SELEN's grounding rule gives exactly PISM's ice above flotation in
+           it (pixel_columns): grounded where PISM has grounded ice, floating
+           elsewhere, so the load is PISM's mass at every step.
 check-sh   compare the Legendre functions and the longitude table here with
            SELEN's own (sha.exe) file.
 fingerprint  offline test: a uniform ice change in a region, elastic response.
@@ -258,6 +275,106 @@ def pixel_load(path, index, npix, sea_level_file=None):
 
 
 # ---------------------------------------------------------------------------
+# state "pism": PISM's own bed and ice inside the domains
+# ---------------------------------------------------------------------------
+STATE_MIN_COVER = 0.5    # a pixel takes PISM's state if PISM cells cover more than this
+
+
+def pism_columns(path, sea_level_file=None):
+    """Ice thickness (0 where PISM counts no ice), bed relative to the fixed
+    sea level, cell area and rho_ice of a PISM file (last record)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sea_level_barystatic as bary
+    with Dataset(path) as nc:
+        thk = bary.last_record(nc.variables["thk"])
+        topg = bary.last_record(nc.variables["topg"])
+        sl = bary.file_sea_level(nc, thk.shape)
+        rho_i = bary.pism_constant(nc, ("constants.ice.density", "ice_density"), 910.0)
+        thin = bary.ice_free_thickness(nc)
+        x = np.asarray(nc.variables["x"][:], dtype="f8")
+        y = np.asarray(nc.variables["y"][:], dtype="f8")
+    fixed = bary.reference_sea_level(sea_level_file, thk.shape)
+    if fixed is not None:
+        sl = fixed
+    area = abs(float(np.mean(np.diff(x)))) * abs(float(np.mean(np.diff(y))))
+    return np.where(thk > thin, thk, 0.0), topg - sl, area, rho_i
+
+
+def pixel_sums(path, index, npix, sea_level_file=None):
+    """Per pixel: area covered by the PISM grid, ice volume and ice volume
+    above flotation as SELEN ice (RHOI_SELEN), and the area integral of the
+    bed relative to the sea level."""
+    thk, bed, area, rho_i = pism_columns(path, sea_level_file)
+    haf, _, _ = h_af(path, sea_level_file)
+    flat = index.ravel()
+    cover = np.bincount(flat, minlength=npix) * area
+    ice = np.bincount(flat, weights=(thk * area).ravel(), minlength=npix) * rho_i / RHOI_SELEN
+    topo = np.bincount(flat, weights=(bed * area).ravel(), minlength=npix)
+    above = np.bincount(flat, weights=(haf * area).ravel(), minlength=npix) * rho_i / RHOI_SELEN
+    return cover, ice, topo, above
+
+
+def pixel_columns(sums, inside, bed=None):
+    """SELEN ice columns and bed on the pixels inside the domains from
+    pixel_sums: the bed is PISM's mean; the column is built so that SELEN's
+    grounding rule (topo + RHOI/RHOW h >= 0) gives exactly PISM's ice above
+    flotation in the pixel: h = h_af + max(-topo, 0) RHOW/RHOI where PISM has
+    grounded ice above flotation, floating (no load) elsewhere. Grounding on a
+    pixel mean would otherwise drop or add load near grounding lines (up to
+    5 % of the change in H133).
+
+    bed: the start topography SELEN is given (topo.pix); SELEN moves its own
+    bed from there, so every step's column is built on it, not on PISM's bed
+    of that step (Lingle-Clark). None: the bed of these sums (the start).
+    Ice above flotation is spread over the whole pixel (its share of the
+    pixel's area), so the pixel mass equals PISM's also where PISM's grid
+    covers only part of the pixel."""
+    cover, ice, topo, above = sums
+    npix = cover.size
+    pix_area = 4.0 * np.pi * ERAD ** 2 / npix
+    cov = np.where(inside & (cover > 0), cover, 1.0)
+    if bed is None:
+        bed = np.where(inside, topo / cov, 0.0)
+    haf = np.where(inside, above / pix_area, 0.0)
+    thk = np.where(inside, ice / cov, 0.0)
+    depth = np.maximum(-bed, 0.0) * RHOW_SELEN / RHOI_SELEN
+    floating = np.minimum(thk, 0.999 * depth)
+    h = np.where(haf > 0.0, haf + depth, np.where(bed < 0.0, floating, 0.0))
+    return h, bed
+
+
+def state_pixels(covers, npix):
+    """Which domain gives a pixel its state: the one covering it most, if it
+    covers more than STATE_MIN_COVER of the pixel; -1 elsewhere."""
+    pix_area = 4.0 * np.pi * ERAD ** 2 / npix
+    frac = np.vstack([c / pix_area for c in covers]) if covers else np.zeros((0, npix))
+    owner = np.full(npix, -1, dtype="i4")
+    if frac.shape[0]:
+        best = np.argmax(frac, axis=0)
+        ok = frac[best, np.arange(npix)] > STATE_MIN_COVER
+        owner[ok] = best[ok]
+    return owner
+
+
+def selen_haf_mass(h, topo, npix):
+    """Mass (kg) of the ice above flotation that SELEN's rule gives on pixels
+    with ice h (SELEN density) and bed topo: grounded where topo + RHOI/RHOW h
+    >= 0, and only the part above flotation counts (the rest displaces water)."""
+    pix_area = 4.0 * np.pi * ERAD ** 2 / npix
+    grounded = topo + RHOI_SELEN / RHOW_SELEN * h >= 0.0
+    haf = np.where(grounded, np.maximum(h - np.maximum(-topo, 0.0) * RHOW_SELEN / RHOI_SELEN, 0.0), 0.0)
+    return float((haf * pix_area).sum() * RHOI_SELEN)
+
+
+def write_topo_pix(path, selen_data, res, topo_inside, inside):
+    """SELEN's topography file with PISM's bed on the pixels in 'inside'."""
+    base = np.loadtxt(os.path.join(selen_data, "topo-R%d-ETOPO2022.pix" % res))
+    topo = np.where(inside, topo_inside, base[:, 2])
+    np.savetxt(path, np.column_stack([base[:, 0], base[:, 1], topo]), fmt="%.6f %.6f %.3f")
+    return base[:, 2]
+
+
+# ---------------------------------------------------------------------------
 # load history
 # ---------------------------------------------------------------------------
 class History:
@@ -282,7 +399,11 @@ class History:
             nc.createDimension("pixel", dh.shape[1])
             var = nc.createVariable("dh", "f8", ("step", "pixel"), zlib=True)
             var.units = "m"
-            var.long_name = "change of ice above flotation since step 0, SELEN ice density"
+            if attrs.get("state") == "pism":
+                var.long_name = ("ice thickness on the pixels that take PISM's state (0 elsewhere), "
+                                 "SELEN ice density; step 0 = the start of the coupled run")
+            else:
+                var.long_name = "change of ice above flotation since step 0, SELEN ice density"
             var[:] = dh
             var = nc.createVariable("elapsed_years", "f8", ("step",))
             var[:] = years
@@ -392,16 +513,21 @@ def present_ice(selen_data, res, npix):
     return np.zeros(npix), None, None
 
 
-def run_selen(args, dh, delta_kyr):
-    """SELEN over the steps 0..K of dh; returns N (JMAX, K+1), s_ave and the run time."""
+def run_selen(args, dh, delta_kyr, state=None):
+    """SELEN over the steps 0..K of dh; returns N (JMAX, K+1), s_ave and the run time.
+
+    state = (h, topo, inside): full ice columns (steps, pixels, SELEN density)
+    and the start topography on the pixels 'inside' the domains (state pism);
+    dh is then ignored."""
     data = os.path.join(args.selen_dir, "DATA")
     run = args.run_dir
     if os.path.isdir(run):
         shutil.rmtree(run)
     os.makedirs(run)
-    nsteps = dh.shape[0]                   # K + 1 columns
+    steps_by_pixel = state[0] if state is not None else dh
+    nsteps = steps_by_pixel.shape[0]       # K + 1 columns
     nn = nsteps - 1 - 1                    # SELEN reads NN+2 columns: NN = K - 1
-    npix = dh.shape[1]
+    npix = steps_by_pixel.shape[1]
     sh = os.path.abspath(ensure_sh_table(args.selen_dir, args.cache_dir, args.res, args.lmax, args.threads))
     links = {
         "px.dat": os.path.join(data, "px-R%d.dat" % args.res),
@@ -412,6 +538,9 @@ def run_selen(args, dh, delta_kyr):
         "gamma-REV.dat": os.path.join(args.gf_dir, "gamma-REV.dat"),
         "topo.pix": os.path.join(data, "topo-R%d-ETOPO2022.pix" % args.res),
     }
+    if state is not None:
+        del links["topo.pix"]
+        write_topo_pix(os.path.join(run, "topo.pix"), data, args.res, state[1], state[2])
     for name, target in links.items():
         if not os.path.exists(target):
             raise FileNotFoundError(target)
@@ -426,8 +555,12 @@ def run_selen(args, dh, delta_kyr):
     # pixel SELEN thinks is ocean, and no pixel flips to ocean because PISM
     # lost more ice there than ICE-6G holds today. All other pixels keep
     # SELEN's present-day ice, so its ocean function is its own.
-    changed = np.any(dh != 0.0, axis=0)
-    h = np.where(changed[:, None], H_GROUNDED + dh.T, h_present[:, None] + 0.0 * dh.T)
+    if state is not None:
+        # PISM's ice inside the domains, SELEN's present-day ice outside
+        h = np.where(state[2][:, None], state[0].T, h_present[:, None] + 0.0 * state[0].T)
+    else:
+        changed = np.any(dh != 0.0, axis=0)
+        h = np.where(changed[:, None], H_GROUNDED + dh.T, h_present[:, None] + 0.0 * dh.T)
     negative = int((h < 0).sum())
     area = np.full(npix, 0.0)
     with open(os.path.join(run, "ice.pix"), "w") as handle:
@@ -593,7 +726,15 @@ def cmd_step(args):
         print("step %d is beyond the %d steps of the Green's functions in %s" % (k, nmax, args.gf_dir))
         return 5
 
-    history = History(os.path.join(args.cache_dir, "selen_load.nc"))
+    state = getattr(args, "state", "anomaly")
+    load_file = os.path.join(args.cache_dir, "selen_load.nc")
+    state_file = os.path.join(args.cache_dir, "selen_state.nc")
+    other = state_file if state == "anomaly" else load_file
+    if os.path.exists(other):
+        print("sea_level_selen_state is %s, but this run's history is %s (the state of a run "
+              "cannot change; start the sea-level history again)" % (state, os.path.basename(other)))
+        return 7
+    history = History(load_file if state == "anomaly" else state_file)
     dh, years, meta = history.read()
     if dh is None:
         dh = np.zeros((1, npix))
@@ -606,9 +747,11 @@ def cmd_step(args):
     dh = dh[:k]
     years = years[:k]
 
-    # load of step k: h_af now minus h_af at the start, all domains
+    # load of step k: h_af now minus h_af at the start, all domains (both
+    # states: the mass PISM's ice changes by)
     step = np.zeros(npix)
     info = {}
+    covers, now_sums, ref_sums = [], [], []
     for name, directory, now, ref, _ in domains:
         lat_lon_file = now["restart"]
         _, _, lat, lon = pism_grid(lat_lon_file)
@@ -627,14 +770,59 @@ def cmd_step(args):
         load, mass = pixel_load(now["restart"], index, npix, level_file)
         step += load - ref_load
         info[name] = {"restart": now["restart"], "time_end": now["time_end"]}
-    dh = np.vstack([dh, step[None, :]])
+        if state == "pism":
+            sref_path = os.path.join(args.cache_dir, "selen_state_ref_%s_%s.npy" % (name, tag))
+            if os.path.exists(sref_path):
+                ref_s = np.load(sref_path)
+            else:
+                ref_s = np.vstack(pixel_sums(ref["input"], index, npix, level_file))
+                np.save(sref_path, ref_s)
+            covers.append(ref_s[0])
+            ref_sums.append(ref_s)
+            now_sums.append(np.vstack(pixel_sums(now["restart"], index, npix, level_file)))
+
+    mass_pism = float(step.sum() * 4.0 * np.pi * ERAD ** 2 / npix * RHOI_SELEN)
+    selen_state = None
+    mass_line = ""
+    if state == "pism":
+        owner = state_pixels(covers, npix)
+        inside = owner >= 0
+        h_ref = np.zeros(npix)
+        h_now = np.zeros(npix)
+        topo0 = np.zeros(npix)
+        for i in range(len(covers)):
+            sel = owner == i
+            hr, bed = pixel_columns(ref_sums[i], sel)
+            hn, _ = pixel_columns(now_sums[i], sel, bed)
+            h_ref = np.where(sel, hr, h_ref)
+            h_now = np.where(sel, hn, h_now)
+            topo0 = np.where(sel, bed, topo0)
+        if dh.shape[0] == 1 and not np.any(dh):
+            dh = h_ref[None, :]           # row 0: the state at the start
+        elif not np.allclose(dh[0], h_ref):
+            print("the start state in %s differs from this run's reference input" % history.path)
+            return 8
+        # check: SELEN's ice above flotation on the pixels against PISM's
+        mass_selen = selen_haf_mass(h_now, topo0, npix) - selen_haf_mass(h_ref, topo0, npix)
+        ratio = mass_selen / mass_pism if abs(mass_pism) > 0 else float("nan")
+        mass_line = ("  state pism: %d pixels from PISM; ice above flotation changes by %+.4e kg in "
+                     "PISM, %+.4e kg on SELEN's pixels (ratio %.5f)"
+                     % (int(inside.sum()), mass_pism, mass_selen, ratio))
+        if abs(mass_pism) > 1e12 and abs(ratio - 1.0) > 0.001:
+            mass_line += "\n  WARNING: SELEN's load differs from PISM's by more than 0.1 %"
+        dh = np.vstack([dh, h_now[None, :]])
+        selen_state = (dh, topo0, inside)
+        rows = dh
+    else:
+        dh = np.vstack([dh, step[None, :]])
+        rows = dh
     years = np.append(years, k * args.interval)
     meta[str(k)] = info
-    history.write(dh, years, meta, {"interval_years": args.interval, "res": args.res})
+    history.write(rows, years, meta, {"interval_years": args.interval, "res": args.res, "state": state})
 
-    shn, shu, sav, seconds, negative = run_selen(args, dh, args.interval / 1000.0)
+    shn, shu, sav, seconds, negative = run_selen(args, dh, args.interval / 1000.0, state=selen_state)
     n_k = pism_sea_surface(shn[:, -1], shu[:, -1], args.lmax)
-    mass_pix = float(step.sum() * 4.0 * np.pi * ERAD ** 2 / npix * RHOI_SELEN)
+    mass_pix = mass_pism
 
     lines = []
     for name, directory, now, ref, _ in domains:
@@ -651,6 +839,8 @@ def cmd_step(args):
           % (k, k * args.interval, k - 1, seconds, args.threads, mass_pix, negative))
     print("  ocean-average sea level change S_ave(k) %+.5f m (eustatic %+.5f, shorelines %+.5f)"
           % (sav[-1, 3], sav[-1, 1], sav[-1, 2]))
+    if mass_line:
+        print(mass_line)
     for line in lines:
         print("  N on " + line)
     if args.report:
@@ -709,6 +899,9 @@ def main(argv=None):
     selen_options(p)
     p.add_argument("--interval", type=float, default=100.0, help="years per SELEN step")
     p.add_argument("--forcing-name", default="latest_sea_level_forcing_2d.nc")
+    p.add_argument("--state", choices=("anomaly", "pism"), default="anomaly",
+                   help="SELEN's state: present-day Earth + the coupled load (anomaly) or "
+                        "PISM's own bed and ice inside the domains (pism)")
     p.add_argument("--report")
     p.set_defaults(func=cmd_step)
 

@@ -162,6 +162,23 @@ def main(argv):
             if changed.any():
                 taken.append(name)
 
+        # Under glaciers the pool's albedo map holds a constant placeholder
+        # (soil 0.14/0.24). Deglaciated cells take the background albedos of
+        # the nearest land cell that is no glacier and did not change now.
+        thaw = old_glac & ~new_glac
+        src = ~old_glac & ~new_glac & (np.ma.filled(out["slm"][:], 0.0) > 0.5)
+        if thaw.any() and src.any():
+            lon, lat = np.meshgrid(np.radians(np.asarray(out["lon"][:])), np.radians(np.asarray(out["lat"][:])))
+            xyz = np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], -1)
+            near = np.argmax(xyz[thaw] @ xyz[src].T, axis=1)
+            for name in ("albedo_soil_vis", "albedo_soil_nir", "albedo_veg_vis", "albedo_veg_nir"):
+                if name in out.variables:
+                    data = out[name][:]
+                    data[thaw] = data[src][near]
+                    out[name][:] = data
+            print(f" * background albedos of {int(thaw.sum())} deglaciated cells"
+                  f" from the nearest non-glacier land")
+
         summary = (
             f"{int(changed.sum())} cells with a changed {args.mask_var} taken from "
             f"{args.regenerated}, the rest from {args.current}"

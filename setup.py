@@ -51,6 +51,23 @@ requirements = [
     "pydantic>=2",
     "h5netcdf>=0.8.1",
     "universal-pathlib>=0.2",
+    "pystac>=1.8",
+    "shapely>=2.0",
+    "sshfs>=2023.12.0",
+    "jsonschema>=4.0",
+    "rich-click>=1.7",
+    "xarray>=2023.1",
+    "cf-xarray>=0.8",
+    "pyarrow>=14",
+    "stac-geoparquet>=0.6",
+    "pluggy>=1.0",
+    "httpx>=0.27",
+    "pydantic-settings>=2.2",
+    "platformdirs>=4.0",
+    # Parses/compares the paleo: extension's geological-time strings
+    # (unbounded, optionally negative years RFC3339 can't express) --
+    # used by paleo.py to compute the paleo:year range summary.
+    "paleodatetime @ git+https://github.com/pgierz/paleodatetime.git",
 ]
 
 setup_requirements = []
@@ -123,29 +140,9 @@ setup(
         ],
     },
     extras_require={
-        "catalog": [
-            "pystac>=1.8",
-            "shapely>=2.0",
-            "universal-pathlib>=0.2",
-            "sshfs>=2023.12.0",
-            "f90nml>=1.4",
-            "jsonschema>=4.0",
-            "pydantic>=2",
-            "rich-click>=1.7",
-            "xarray>=2023.1",
-            "cf-xarray>=0.8",
-            "pyarrow>=14",
-            "stac-geoparquet>=0.6",
-            "pluggy>=1.0",
-            "httpx>=0.27",
-            "pydantic-settings>=2.2",
-            "platformdirs>=4.0",
-            "pyyaml>=6.0",
-            # Parses/compares the paleo: extension's geological-time strings
-            # (unbounded, optionally negative years RFC3339 can't express) --
-            # used by paleo.py to compute the paleo:year range summary.
-            "paleodatetime @ git+https://github.com/pgierz/paleodatetime.git",
-        ],
+        # The catalog dependencies are part of the standard install; this extra
+        # is kept so existing ``pip install esm-tools[catalog]`` calls keep working.
+        "catalog": [],
         # Only needed to run tests/test_esm_catalog: fake_experiment/config_builder.py
         # writes NetCDF fixtures via xarray's to_netcdf() (scipy: NETCDF3, no HDF5
         # needed) and the memory:// (fsspec) scan path reopens them through the

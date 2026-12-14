@@ -78,7 +78,7 @@ WORKDIR /esm
 # apt-get comment above for the actual fix and how that was verified.
 COPY . .
 RUN mamba install -n esm_tools -y -c conda-forge eccodes tzdata && \
-    mamba run -n esm_tools pip install --no-cache-dir -e ".[catalog,catalog-grib]"
+    mamba run -n esm_tools pip install --no-cache-dir -e ".[catalog-grib]"
 ENV TZDIR=/opt/conda/envs/esm_tools/share/zoneinfo
 
 # Use the Conda environment by default (uncomment if using an environment)

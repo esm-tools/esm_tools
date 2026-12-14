@@ -1,0 +1,21 @@
+environment.yaml
+  s_b1de6c30f7bba8::t_c9ba4678ba89d4 34
+setup.py
+  s_b1de6c30f7bba8::t_5aa19f6e10fe6f 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1f481809fbb4785ca7d7ad8fdd5ab1a20eaccac9",
+  "prompts": {},
+  "sessions": {
+    "s_b1de6c30f7bba8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a525aee-5fcb-495b-9e5b-cd0eddd13080",
+        "model": "unknown"
+      },
+      "human_author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

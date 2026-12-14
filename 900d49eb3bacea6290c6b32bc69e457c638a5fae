@@ -1,0 +1,24 @@
+src/esm_catalog/paleo.py
+  s_0bf6f0341ed436::t_2fb86349263d90 39
+  s_0bf6f0341ed436::t_00060c89a91fb8 192-193
+  s_0bf6f0341ed436::t_d5677dc2b3ef49 194
+tests/test_esm_catalog/test_stac_vcs.py
+  s_0bf6f0341ed436::t_8719f2f57305ff 209-211
+  s_0bf6f0341ed436::t_80acc4d59e5dac 183-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "900d49eb3bacea6290c6b32bc69e457c638a5fae",
+  "prompts": {},
+  "sessions": {
+    "s_0bf6f0341ed436": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf2da7f8-9cf7-4ad7-843a-6e1dc42ecf0b",
+        "model": "claude-sonnet-5"
+      },
+      "human_author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

@@ -27,7 +27,7 @@ requirements = [
     "packaging>=24.0",
     "pandas>=1.1.5",
     "psutil==5.9.5",
-    "pyyaml==6.0.1",
+    "pyyaml>=6.0.1",
     "questionary==1.10.0",
     "ruamel.yaml==0.17.33",
     # 0.2.15 renamed its dist-info dir from the dotted "ruamel.yaml.clib-*" to

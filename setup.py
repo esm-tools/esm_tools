@@ -68,11 +68,22 @@ requirements = [
     # (unbounded, optionally negative years RFC3339 can't express) --
     # used by paleo.py to compute the paleo:year range summary.
     "paleodatetime @ git+https://github.com/pgierz/paleodatetime.git",
+    # NETCDF3 writing for the test fixtures (scipy) and the h5netcdf engine
+    # used when scanning memory:// (fsspec) paths (h5py).
+    "scipy>=1.10",
+    "h5py>=3.8",
+    # GRIB support; cfgrib/eccodes bind to the ecCodes C library.
+    "cfgrib>=0.9",
+    "eccodes>=1.5",
+    # CV validation of cmip6.py's declared DRS facets (esm_catalog.esgvoc_validate).
+    # Needs a locally installed CV database (``esgvoc use <project>@latest``).
+    "esgvoc>=6.0",
 ]
 
 setup_requirements = []
 
 test_requirements = [
+    "pytest>=7.4",
     "pyfakefs==4.6.0",
 ]
 
@@ -137,33 +148,6 @@ setup(
         "esm_catalog.readers": [
             "lpj_guess=esm_catalog.scan.model_plugins.readers.lpj_guess",
             "opaque=esm_catalog.scan.model_plugins.readers.opaque",
-        ],
-    },
-    extras_require={
-        # The catalog dependencies are part of the standard install; this extra
-        # is kept so existing ``pip install esm-tools[catalog]`` calls keep working.
-        "catalog": [],
-        # Only needed to run tests/test_esm_catalog: fake_experiment/config_builder.py
-        # writes NetCDF fixtures via xarray's to_netcdf() (scipy: NETCDF3, no HDF5
-        # needed) and the memory:// (fsspec) scan path reopens them through the
-        # h5netcdf engine, which needs h5py.
-        "catalog-test": [
-            "pytest>=7.4",
-            "scipy>=1.10",
-            "h5py>=3.8",
-        ],
-        # GRIB support is opt-in: cfgrib/eccodes pull the ecCodes C library, which
-        # is heavy and awkward in CI, so the scanner treats GRIB as unsupported
-        # (a clean skip) unless this extra is installed.
-        "catalog-grib": [
-            "cfgrib>=0.9",
-            "eccodes>=1.5",
-        ],
-        # CV validation for cmip6.py's declared DRS facets (esm_catalog.esgvoc_validate)
-        # is opt-in: it needs a locally-installed CV database (`esgvoc use <project>@latest`)
-        # and is a publish-time check, not something scanning depends on.
-        "catalog-esgvoc": [
-            "esgvoc>=6.0",
         ],
     },
     install_requires=requirements,

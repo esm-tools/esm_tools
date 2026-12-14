@@ -66,7 +66,7 @@ jobs:
 
       # context is the repo root, not the Dockerfile's own directory: the
       # Dockerfile COPYs the source tree in to pip-install esm_tools itself
-      # (catalog-grib extra), not just the container scaffolding.
+      # (including the catalog dependencies), not just the container scaffolding.
       - id: push
         uses: docker/build-push-action@v6
         with:

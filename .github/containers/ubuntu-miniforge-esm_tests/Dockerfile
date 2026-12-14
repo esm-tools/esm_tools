@@ -64,10 +64,10 @@ ENV LC_ALL=en_US.UTF-8
 # Set working directory inside the container
 WORKDIR /esm
 
-# catalog-grib needs the ecCodes C library at runtime; cfgrib/eccodes (the pip
+# GRIB support needs the ecCodes C library at runtime; cfgrib/eccodes (the pip
 # packages) only bind to it. conda-forge bundles the compiled library, which
 # is far more reliable here than pip alone -- see setup.py's own comment on
-# the extra. Everything else (catalog + esm_tools itself) is plain pip.
+# the dependency. Everything else (catalog + esm_tools itself) is plain pip.
 #
 # conda-forge's tzdata (installed below) covers the plain array
 # construction/cast/to_pylist code paths, which DO respect TZDIR -- but not
@@ -78,7 +78,7 @@ WORKDIR /esm
 # apt-get comment above for the actual fix and how that was verified.
 COPY . .
 RUN mamba install -n esm_tools -y -c conda-forge eccodes tzdata && \
-    mamba run -n esm_tools pip install --no-cache-dir -e ".[catalog-grib]"
+    mamba run -n esm_tools pip install --no-cache-dir -e .
 ENV TZDIR=/opt/conda/envs/esm_tools/share/zoneinfo
 
 # Use the Conda environment by default (uncomment if using an environment)

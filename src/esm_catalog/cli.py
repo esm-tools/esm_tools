@@ -1866,7 +1866,7 @@ def validate_cmip6(exp_root: str) -> None:
     experiment config, and reports whether each declared facet is a real,
     registered term — catching a wrong case or an unregistered model name
     before publication, not after. A no-op if the experiment declares no
-    cmip6 facets. Requires the optional 'catalog-esgvoc' extra and a locally
+    cmip6 facets. Requires a locally
     installed CV (``esgvoc use <project>@latest``).
     """
     from upath import UPath

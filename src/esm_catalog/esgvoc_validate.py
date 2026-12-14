@@ -15,9 +15,8 @@ from the config's own ``mip_era`` (see :func:`validate_cmip6_config`), so a
 automatically -- e.g. AWI-ESM3-veg's real, currently-registered CMIP7
 ``source_id`` (``AWI-ESM3-4-2-veg-HR``) validates the same way CMIP6's does.
 
-Requires the optional ``esgvoc`` package (the ``catalog-esgvoc`` extra) and a
-locally installed CV (``esgvoc use <project>@latest``) -- imported lazily, so
-esm_catalog itself never depends on it.
+Requires a locally installed CV (``esgvoc use <project>@latest``). esgvoc is
+imported lazily so scanning does not pay its import cost.
 """
 
 from __future__ import annotations
@@ -93,8 +92,8 @@ def validate_cmip6_config(
         import esgvoc.api as esgvoc_api
     except ImportError as exc:
         raise ImportError(
-            "esgvoc is required for CV validation: pip install "
-            "esm_tools[catalog-esgvoc], then `esgvoc use <project>@latest` "
+            "esgvoc is required for CV validation but could not be imported; "
+            "reinstall esm_tools, then run `esgvoc use <project>@latest` "
             "to install the relevant CV database (e.g. cmip6, cmip7)."
         ) from exc
 

@@ -9,12 +9,12 @@ then on anything that speaks STAC — the web browser, ``pystac-client``,
 Quick start
 -----------
 
-Install ``esm_tools`` with the ``catalog`` extra, which adds ``pystac``, the
-STAC extension schemas, and the ``esm-catalog`` CLI:
+The ``esm-catalog`` CLI, ``pystac`` and the STAC extension schemas are part of
+the standard ``esm_tools`` installation:
 
 .. code-block:: bash
 
-   pip install "esm-tools[catalog]"
+   pip install esm-tools
 
 ``cd`` into a finished experiment and scan it. ``scan`` reads the experiment
 directory (``finished_config.yaml``, namelists, ``outdata/`` -- the tree is
@@ -231,7 +231,7 @@ Components
        needs -- ``scan --distributed`` then attaches to the scheduler they
        start.
      - Any node that can see the experiment; ``pip install
-       esm-tools[catalog]``
+       esm-tools``
    * - Local catalogue
      - What ``scan`` writes: ``collection.json`` plus GeoParquet shards under
        ``items/``. Plain GeoParquet — pyarrow, DuckDB, and polars can read

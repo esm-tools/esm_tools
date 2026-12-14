@@ -53,11 +53,16 @@ dependencies:
   - pluggy>=1.0
   - httpx>=0.27
   - pydantic-settings>=2.2
+  - scipy>=1.10
+  - h5py>=3.8
+  - cfgrib>=0.9
+  - eccodes>=1.5
   - platformdirs>=4.0
   - pip:
     - gfw-creator==0.2.2
     - tqdm==4.66.3
     - xdgenvpy==2.3.5
     - sshfs>=2023.12.0
+    - esgvoc>=6.0
     - stac-geoparquet>=0.6
     - paleodatetime @ git+https://github.com/pgierz/paleodatetime.git

@@ -25,6 +25,7 @@ icon:
 
    clean_command: ${defaults.clean_command}
    executable: icon   
+   destination: icon
    # TODO: decide whether we wan't to treat jsbach and hd
    # as separate models as we do it with ECHAM6
    #include_models:
@@ -166,7 +167,7 @@ icon:
             msg_level: 1
             restart_filename: ${expid}_restart_atm_<rsttime>.mfr
          radiation_nml:
-            ecrad_data_path: ${model_dir}/icon/externals/ecrad/data/ 
+            ecrad_data_path: ${model_dir}/externals/ecrad/data/ 
          output_nml:
             # TODO: different file names, look at f90nml issue
             # output_filename: ${expid}
@@ -265,7 +266,7 @@ icon:
       #   restart_atm_mfr: ${expid}_restart_atm_${end_rsttime}.mfr/*
 
    bin_sources:
-       bin_tag: ${model_dir}/bin/${executable} # This would be the normal way to do it
+       bin_tag: ${general.model_dir}/bin/${executable} # This would be the normal way to do it
 
    #
    # input and forcing files
@@ -372,17 +373,17 @@ icon:
 
    input_sources:
       # input files distributed with the source code
-      cloud_optics: ${model_dir}/icon/data/ECHAM6_CldOptProps.nc
-      radrrtm: ${model_dir}/icon/externals/ecrad/data/RADRRTM
-      radsrtm: ${model_dir}/icon/externals/ecrad/data/RADSRTM
-      socrates_droplet_rrtm: ${model_dir}/icon/externals/ecrad/data/socrates_droplet_scattering_rrtm.nc
-      fu_ice_rrtm: ${model_dir}/icon/externals/ecrad/data/fu_ice_scattering_rrtm.nc
-      mcica_gamma: ${model_dir}/icon/externals/ecrad/data/mcica_gamma.nc
-      macv2_sp: ${model_dir}/icon/data/MACv2.0-SP_v1.nc
+      cloud_optics: ${model_dir}/data/ECHAM6_CldOptProps.nc
+      radrrtm: ${model_dir}/externals/ecrad/data/RADRRTM
+      radsrtm: ${model_dir}/externals/ecrad/data/RADSRTM
+      socrates_droplet_rrtm: ${model_dir}/externals/ecrad/data/socrates_droplet_scattering_rrtm.nc
+      fu_ice_rrtm: ${model_dir}/externals/ecrad/data/fu_ice_scattering_rrtm.nc
+      mcica_gamma: ${model_dir}/externals/ecrad/data/mcica_gamma.nc
+      macv2_sp: ${model_dir}/data/MACv2.0-SP_v1.nc
       # "dictionary" describing the translation of user-defined shortnames with names used
       # in ICON's "add_var" call
-      #vardict: ${model_dir}/icon/run/dict.iconam.mpim
-      dictlatbc: ${model_dir}/icon/run/dict.latbc
+      #vardict: ${model_dir}/run/dict.iconam.mpim
+      dictlatbc: ${model_dir}/run/dict.latbc
 
       # ICON grid description file
       # TODO: implement nested grids correctly
@@ -417,7 +418,7 @@ icon:
       bc_land_sso: ${jsbach_ic_dir}/bc_land_sso.nc
       bc_land_phys: ${jsbach_ic_dir}/bc_land_phys.nc
       bc_land_soil: ${jsbach_ic_dir}/bc_land_soil.nc
-      lctlib: ${model_dir}/icon/externals/jsbach/data/lctlib_nlct21.def
+      lctlib: ${model_dir}/externals/jsbach/data/lctlib_nlct21.def
 
       # HD model 
       bc_land_hd: ${jsbach_ic_dir}/hdpara_r2b4_0012_CORE2_sc_hfrac_s_v1.nc

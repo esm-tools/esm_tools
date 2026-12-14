@@ -35,7 +35,7 @@ jobs:
       LANG: en_US.UTF-8
       # Computers with a CI runner (names as in configs/machines/<name>.yaml). Any
       # other computer listed in the model control files is skipped.
-      COMPUTERS: ollie levante juwels aleph albedo
+      COMPUTERS: ollie levante aleph albedo
     container:
       image: mandresm/ubuntu-miniforge-esm_tests:v2.0
     outputs:

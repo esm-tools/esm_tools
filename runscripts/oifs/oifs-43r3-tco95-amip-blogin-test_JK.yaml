@@ -28,9 +28,6 @@ general:
         #   glogin:
         #      account: shk00018
         #      my_work_env: /home/shkifmsw/esm/
-        #   juwels:
-        #      account: hirace 
-        #      my_work_env: /p/project/hirace/wahl1/esm/ 
         #   mistral:
         #      account: bb0519 
         #      my_work_env: /pf/b/b350071/esm 

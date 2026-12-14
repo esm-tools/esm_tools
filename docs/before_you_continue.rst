@@ -28,12 +28,6 @@ You will need python version 3.10, 3.11 or 3.12, a version of git that is not an
 |                               |    $ module load git              |
 |                               |    $ module load anaconda3        |
 +-------------------------------+-----------------------------------+
-| juwels.fz-juelich.de          | .. code-block:: bash              |
-|                               |                                   |
-|                               |    $ module load Stages/2022      |
-|                               |    $ module load git              |
-|                               |    $ module load Python/3.9.6     |
-+-------------------------------+-----------------------------------+
 | aleph                         | .. code-block:: bash              |
 |                               |                                   |
 |                               |    $ module load git              |

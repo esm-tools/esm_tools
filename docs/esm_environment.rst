@@ -226,9 +226,9 @@ The syntax for these environment variables is the same as their counterparts wit
                    ollie:
                            add_export_vars:
                                    COMPUTER_VAR: 'ollie'
-                   juwels:
+                   albedo:
                            add_export_vars:
-                                   COMPUTER_VAR: 'juwels'
+                                   COMPUTER_VAR: 'albedo'
 
 .. Note::
    These changes are model-specific for compilation by default, meaning that **the

@@ -34,12 +34,6 @@ glogin.hlrn.de / blogin.hlrn.de::
     $ module load git
     $ module load anaconda3
 
-juwels.fz-juelich.de::
-
-    $ module load Stages/2022
-    $ module load git
-    $ module load Python/3.9.6
-
 aleph::
 
     $ module load git

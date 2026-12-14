@@ -26,11 +26,6 @@ levante:
         compute_nodes: '^l[A-Za-z0-9]+\.lvt\.dkrz\.de$'
 #        post_nodes: ''
 
-juwels:
-        #login_nodes: '^juwels[0-9][0-9]\.ib.juwels.fzj.de'
-        #compute_nodes: '^jwc[0-9][0-9]*'
-        login_nodes: '^jwlogin[0-9][0-9]\.juwels'
-        compute_nodes: '^jwc[0-9][0-9]*'
 
 blogin:
         login_nodes: 'blogin*'

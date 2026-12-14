@@ -76,8 +76,6 @@ xios:
             archfile: ESMTOOLS_generic_oasis_cray
           intelmpi:
             archfile: ESMTOOLS_generic_oasis_intel
-          parastationmpi:
-            archfile: ESMTOOLS_generic_oasis_intel
           "*":
             archfile: ESMTOOLS_generic_oasis_intel
         # MA: yet another block, this time for albedo. We cannot fix this now, but in the
@@ -100,14 +98,6 @@ xios:
                         archfile: ESMTOOLS_generic_oasis_gcc
                     "*":
                         archfile: ESMTOOLS_levante_oasis_intel
-            juwels:
-                choose_computer.compiler_mpi:
-                    gnu2023_ompi2023:
-                        archfile: ESMTOOLS_generic_oasis_gcc
-                    gnu2024_ompi2024:
-                        archfile: ESMTOOLS_generic_oasis_gcc
-                    "*":
-                        archfile: ESMTOOLS_generic_oasis_intel
         use_oasis: --use_oasis oasis3_mct
         branch: master
         comp_command: export XIOS_TOPLEVEL=${model_dir}; ./make_xios --arch ${archfile} --netcdf_lib netcdf4_par ${use_oasis} --job 24 --prod; cp bin/xios_server.exe bin/xios.x
@@ -117,8 +107,6 @@ xios:
           cray_mpich:
             archfile: ESMTOOLS_generic_oasis_cray
           intelmpi:
-            archfile: ESMTOOLS_generic_oasis_intel
-          parastationmpi:
             archfile: ESMTOOLS_generic_oasis_intel
           "*":
             foo: bar
@@ -140,14 +128,6 @@ xios:
                         archfile: ESMTOOLS_generic_oasis_gcc
                     "*":
                         archfile: ESMTOOLS_levante_oasis_intel
-            juwels:
-                choose_computer.compiler_mpi:
-                    gnu2023_ompi2023:
-                        archfile: ESMTOOLS_generic_oasis_gcc
-                    gnu2024_ompi2024:
-                        archfile: ESMTOOLS_generic_oasis_gcc
-                    "*":
-                        foo: bar
         use_oasis: --use_oasis oasis3_mct
         branch: main
         comp_command: export XIOS_TOPLEVEL=${model_dir}; ./make_xios --arch ${archfile} --netcdf_lib netcdf4_par ${use_oasis} --job 24 --prod; cp bin/xios_server.exe bin/xios.x
@@ -158,8 +138,6 @@ xios:
           cray_mpich:
             archfile: ESMTOOLS_generic_oasisyac_cray
           intelmpi:
-            archfile: ESMTOOLS_generic_oasisyac_intel
-          parastationmpi:
             archfile: ESMTOOLS_generic_oasisyac_intel
           "*":
             foo: bar
@@ -264,8 +242,6 @@ xios:
           cray_mpich:
             archfile: ESMTOOLS_generic_oasis_cray
           intelmpi:
-            archfile: ESMTOOLS_generic_oasis_intel
-          parastationmpi:
             archfile: ESMTOOLS_generic_oasis_intel
           "*":
             foo: bar

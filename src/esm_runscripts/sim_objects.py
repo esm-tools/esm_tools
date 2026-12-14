@@ -96,6 +96,7 @@ class SimulationSetup(object):
         )
 
         # 8. Add a default ``model_dir`` to every component that does not define one
+        # TODO(during-workflow-manager): This is a new step. These lines are deleted with the new workflow manager, so this function needs to be manually brought into the new lines.
         self.config = config_initialization.set_default_model_dirs(self.config)
 
         # 9. Check if the ``account`` is missing in ``general``

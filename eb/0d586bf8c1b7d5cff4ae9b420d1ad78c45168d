@@ -1,0 +1,33 @@
+src/esm_catalog/cli.py
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 1869
+.github/containers/ubuntu-miniforge-esm_tests/Dockerfile
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 67,70,81
+.github/workflows/esm-catalog-tests.yml
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 33-34
+.github/workflows/build-container.yml
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 69
+docs/esm_catalog_services.rst
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 12-13,17,234
+environment.yaml
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 56-59,66
+setup.py
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 71-80,86
+src/esm_catalog/esgvoc_validate.py
+  s_b1de6c30f7bba8::t_7370e05b2e6c96 18-19,95-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eb0d586bf8c1b7d5cff4ae9b420d1ad78c45168d",
+  "prompts": {},
+  "sessions": {
+    "s_b1de6c30f7bba8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a525aee-5fcb-495b-9e5b-cd0eddd13080",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

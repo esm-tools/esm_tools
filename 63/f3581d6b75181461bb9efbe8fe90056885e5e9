@@ -1,0 +1,19 @@
+src/esm_runscripts/sim_objects.py
+  s_b1de6c30f7bba8::t_5a008c444044d1 99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "63f3581d6b75181461bb9efbe8fe90056885e5e9",
+  "prompts": {},
+  "sessions": {
+    "s_b1de6c30f7bba8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a525aee-5fcb-495b-9e5b-cd0eddd13080",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+tests/test_esm_catalog/test_scan_ingest.py
+  s_b1de6c30f7bba8::t_5a55b20c3aba8d 139-142,148,155,160-161,166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f7c0e490de0c21230f3a38e725bd55fb72f56d8d",
+  "prompts": {},
+  "sessions": {
+    "s_b1de6c30f7bba8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a525aee-5fcb-495b-9e5b-cd0eddd13080",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

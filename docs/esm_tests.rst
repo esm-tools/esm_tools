@@ -262,7 +262,6 @@ or to exclude (``except``) that file from being check for a set of model version
    computers:
            - ollie
            - mistral
-           - juwels
            - aleph
            - blogin
            - levante

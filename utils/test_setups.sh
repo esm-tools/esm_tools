@@ -74,13 +74,6 @@ for configuration in ${configurations} ; do
     #module load git
     module unload netcdf_c/4.3.2-gcc48 
     module load anaconda3/bleeding_edge
-  elif [[ "$HOSTNAME" =~ juwels ]] ; then
-    module --force purge
-    module use /gpfs/software/juwels/otherstages
-    module load Stages/Devel-2019a
-    module load GCCcore/.8.3.0
-    module load Python/3.6.8
-    module load git
   else
     echo "`date`: ERROR: $0 not yet ported to $HOSTNAME" | tee -a ${logdir}/test_${configuration}.log
     exit 1

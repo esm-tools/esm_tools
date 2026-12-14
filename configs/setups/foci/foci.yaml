@@ -1628,9 +1628,6 @@ computer:
                   iolibraries: system_libs
                   load_libaec: True
                   load_tbb: True
-               juwels:
-                  #compiler_mpi: intel2019_impi2019
-                  compiler_mpi: intel2022_psmpi2022
                blogin:
                   compiler_mpi: intel2024_impi2021
                glogin:
@@ -1649,11 +1646,6 @@ computer:
                   load_libaec: True
                   load_tbb: True
                   launcher_flags: "-l --cpu-bind=cores --distribution=cyclic:cyclic"
-               juwels:
-                  compiler_mpi: intel2022_psmpi2022
-                  #compiler_mpi: intel2019_impi2019
-                  #add_module_actions:
-                  #   - "source $EBROOTIMPI/bin/mpivars.sh -ofi_internal=0 release_mt"
                blogin:
                   #compiler_mpi: intel2019_impi2019
                   #add_module_actions:

@@ -53,7 +53,7 @@ jobs:
       # A computer missing here makes the container fail to start.
       options: >-
         --hostname ${{ fromJSON('{"ollie": "ollie1", "levante": "levante1",
-        "juwels": "jwlogin01.juwels", "aleph": "elogin1", "blogin": "blogin1",
+        "aleph": "elogin1", "blogin": "blogin1",
         "albedo": "albedo1"}')[inputs.computer] }}
     strategy:
       fail-fast: false

@@ -71,23 +71,6 @@ elif [[ "$HOSTNAME" =~ mlogin ]] ; then
   module load anaconda3/bleeding_edge
   workdir=/work/bb0519/tmp
   account=bb0519
-elif [[ "$HOSTNAME" =~ juwels ]] ; then
-  module --force purge
-  module use $OTHERSTAGES 
-  # testing the intel2019 stage
-  #module load Stages/2019a
-  #module load Intel/2019.3.199-GCC-8.3.0
-  #module load Python/3.6.8
-  #module load git
-  # testing the intel2020 stage
-  module load Stages/Devel-2020
-  module load Intel/2020.4.304-GCC-9.3.0 
-  module load IntelMPI/2019.8.254
-  module load imkl/2020.2.254
-  module load Python/3.8.5 
-  module load git
-  workdir=$PROJECT/$USER/tmp
-  account=$PROJECT
 elif [[ "$HOSTNAME" =~ nesh-fe ]] ; then
   module load python/3.8.6
   workdir=$WORK/tmp

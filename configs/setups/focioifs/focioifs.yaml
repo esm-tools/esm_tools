@@ -2286,8 +2286,6 @@ computer:
                   iolibraries: system_libs
                   #compiler_mpi: intel2021_impi2019
                   #iolibraries: spack_libs
-               juwels:
-                  compiler_mpi: intel2020_psmpi2020
                nesh:
                   compiler_mpi: intel2023_impi2021
                   iolibraries: system_libs
@@ -2312,8 +2310,6 @@ computer:
                   iolibraries: system_libs
                   #compiler_mpi: intel2021_impi2019
                   #iolibraries: spack_libs
-               juwels:
-                  compiler_mpi: intel2020_psmpi2020
                nesh:
                   compiler_mpi: intel2023_impi2021
                   iolibraries: system_libs

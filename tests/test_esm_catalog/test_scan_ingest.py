@@ -136,34 +136,34 @@ def test_reading_progress_names_the_in_flight_file_not_the_completed_one(tmp_pat
 
 def test_unsupported_format_is_skipped_not_failed(tmp_path):
     exp_root = _build_experiment(tmp_path)
-    # A GRIB file: format is detected (magic bytes), but no reader is registered,
-    # so it is unsupported -- a clean skip, never a read failure.
-    grib = exp_root / "outdata" / "echam" / f"{_EXPID}_echam_grib_200001.grb"
-    grib.write_bytes(b"GRIB\x00\x00\x00\x00padding")
+    # A file no format plugin claims by suffix or magic bytes is unsupported --
+    # a clean skip, never a read failure.
+    unknown_file = exp_root / "outdata" / "echam" / f"{_EXPID}_echam_unknown_200001.xyz"
+    unknown_file.write_bytes(b"\x00\x01\x02\x03padding")
 
     report = scan_experiment(exp_root)
 
     assert report.unsupported == 1
     assert report.failures == ()
-    # The two NetCDF files are still catalogued; the GRIB file is not.
+    # The two NetCDF files are still catalogued; the unknown file is not.
     assert report.items == 2
 
     # Not just a bare count -- the unsupported sidecar names which file.
     import json
 
     sidecar = catalog_dir(exp_root) / UNSUPPORTED_FILENAME
-    assert json.loads(sidecar.read_text()) == [str(grib)]
+    assert json.loads(sidecar.read_text()) == [str(unknown_file)]
 
 
 def test_unsupported_sidecar_cleared_once_the_file_is_gone(tmp_path):
     exp_root = _build_experiment(tmp_path)
-    grib = exp_root / "outdata" / "echam" / f"{_EXPID}_echam_grib_200001.grb"
-    grib.write_bytes(b"GRIB\x00\x00\x00\x00padding")
+    unknown_file = exp_root / "outdata" / "echam" / f"{_EXPID}_echam_unknown_200001.xyz"
+    unknown_file.write_bytes(b"\x00\x01\x02\x03padding")
     scan_experiment(exp_root)
     sidecar = catalog_dir(exp_root) / UNSUPPORTED_FILENAME
     assert sidecar.exists()
 
-    grib.unlink()
+    unknown_file.unlink()
     scan_experiment(exp_root)
 
     assert not sidecar.exists()

@@ -41,14 +41,18 @@ fesom:
       # LIBFYAMLROOT and NETLIBLAPACKROOT are exported per machine in
       # configs/setups/icon-fesom/icon-fesom.yaml
       "2.8-main-yac":
-        branch: "main"
+        # FESOM main (at 20d3fdbb, 2026-11-25) plus two commits, on a fork until they
+        # are upstream:
+        #  - YAC mask for ice-shelf cavity nodes (no-op without cavities); was the
+        #    local patch patches/2.8-main-yac/0001-yac-mask-cavity-nodes.patch
+        #  - XIOS registration of the sea-ice/snow budget, concentration tendency
+        #    and MLD4 streams (cherry-picked from tag 2.8.4_seaicebudget)
+        branch: "icon-fesom-v3-yac-cavity-mask"
+        git-repository:
+        - https://github.com/seb-wahl/fesom2.git
         repo_options: "--recurse-submodules"
         namelist_dir: "${esm_namelist_dir}/fesom2/2.8-main-yac/"
-        # local patch: YAC mask for ice-shelf cavity nodes (no-op without
-        # cavities), applied only if not yet applied. FESOM_PATCH_DIR is
-        # exported in configs/setups/icon-fesom/icon-fesom.yaml
         comp_command: 'FESOM_ROOT=$(pwd) ;
-            git apply --reverse --check $FESOM_PATCH_DIR/2.8-main-yac/0001-yac-mask-cavity-nodes.patch 2>/dev/null || git apply $FESOM_PATCH_DIR/2.8-main-yac/0001-yac-mask-cavity-nodes.patch ;
             mkdir -p build; cd build;
             export yac_DIR=${icon.model_dir}/build/externals/yac ;
             cmake .. -DCMAKE_INSTALL_PREFIX=../

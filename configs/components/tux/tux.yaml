@@ -27,11 +27,3 @@ tux:
                 - " "
             License:
                 GPL
-
-computer:
-    choose_general.execution_mode:
-        compile:
-            choose_computer.name:
-                mistral:
-                    add_module_actions:
-                        - "load imagemagick/6.9.1-7-gcc48"

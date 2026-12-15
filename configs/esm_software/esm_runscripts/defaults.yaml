@@ -21,6 +21,21 @@ general:
     compute_file_checksums: False
     parallel_file_movements: "dask"
     force_overwrite_in_file_movements: False
+    # Scan the experiment into <experiment_dir>/catalog after each run, as a
+    # 1-core batch job. Switch off with ``general.catalog: False``.
+    catalog: True
+    catalog_command: esm-catalog
+    choose_general.catalog:
+        True:
+            workflow:
+                subjobs:
+                    catalog:
+                        run_after: tidy
+                        submit_to_batch_system: True
+                        run_on_queue: ${computer.partitions.pp.name}
+                        nproc: 1
+                        script_dir: ${general.esm_configs_dir}/esm_software/esm_runscripts
+                        script: "catalog.sh ${general.catalog_command} ${general.experiment_dir}"
 
 # Defaults to be added to each model or component
 per_model_defaults:

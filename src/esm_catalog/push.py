@@ -34,9 +34,11 @@ from stac_geoparquet.arrow import stac_table_to_items
 from upath import UPath
 
 from esm_catalog.client import CollectionId, StacClient, StacClientError, StacObject
+from esm_catalog.registry import EXTENSION_URLS, Extension
 from esm_catalog.scan.ingest import FAILURES_FILENAME, UNSUPPORTED_FILENAME
 from esm_catalog.scan.workspace import QUERYABLES_FILENAME, STATE_FILENAME
 from esm_catalog.storage.geoparquet import read_shard
+from esm_catalog.storage_refs import STORAGE_SCHEMES, merge_schemes
 
 #: What a single path resolves to.
 PathKind = Literal["collection", "item", "shard", "unknown"]
@@ -307,6 +309,34 @@ def _real_assets(item: StacObject) -> dict:
     return {k: v for k, v in item.get("assets", {}).items() if v is not None}
 
 
+def _finalize_merged(
+    base: StacObject, existing: Optional[StacObject], incoming: list[StacObject]
+) -> None:
+    """Set the item-level fields that follow from the merged assets.
+
+    ``merge_item`` takes item-level properties from the server's item, so a field that
+    depends on which assets the item holds would go stale when a later push adds a file
+    of another kind. Such a field is set here, after the assets are merged, and nowhere
+    else.
+
+    - ``storage:schemes`` is the union of the schemes of every row, and the storage
+      extension is listed once there is one.
+    """
+    sources = [existing, *incoming]
+    schemes = merge_schemes(
+        *[(source.get("properties") or {}).get(STORAGE_SCHEMES) for source in sources if source]
+    )
+    if not schemes:
+        return
+    properties = base.get("properties") or {}
+    base["properties"] = properties
+    properties[STORAGE_SCHEMES] = merge_schemes(properties.get(STORAGE_SCHEMES), schemes)
+    url = EXTENSION_URLS[Extension.storage]
+    extensions = list(base.get("stac_extensions") or [])
+    if url not in extensions:
+        base["stac_extensions"] = [*extensions, url]
+
+
 def merge_item(
     existing: Optional[StacObject], incoming: list[StacObject]
 ) -> StacObject:
@@ -440,6 +470,7 @@ def merge_item(
         assets[key] = promoted
 
     base["assets"] = assets
+    _finalize_merged(base, existing, incoming)
     if starts and ends:
         start, end = min(starts), max(ends)
         base.setdefault("properties", {})

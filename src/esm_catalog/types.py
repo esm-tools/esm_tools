@@ -44,6 +44,30 @@ Geometry = dict
 """A GeoJSON geometry object (forwarded verbatim onto the STAC Item)."""
 
 
+StorageRef = str
+"""A reference to a storage scheme of the item: a mount point such as '/isibhv',
+the key of the item's ``storage:schemes``."""
+
+StorageScheme = dict[str, str]
+"""One entry of ``storage:schemes``: ``type`` and ``platform`` are required by
+the storage extension; ``region`` and ``tier`` are optional."""
+
+
+class StorageMount(BaseModel):
+    """What the catalog says about one mount point, from ``Settings.storage_mounts``.
+
+    Every field is optional. A mount that is not configured is online POSIX,
+    with ``file://<mount>`` as its platform and no region.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: str = "posix"
+    tier: Optional[str] = "online"
+    region: Optional[str] = None
+    platform: Optional[str] = None
+
+
 class CubeDimension(TypedDict, total=False):
     """One entry in a STAC datacube ``cube:dimensions`` mapping.
 

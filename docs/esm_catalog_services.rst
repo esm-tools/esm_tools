@@ -58,6 +58,25 @@ Set the server once in ``$XDG_CONFIG_HOME/esm-catalog/config.yaml`` and drop
 
    server_url: https://stac-dev.awi.de
 
+.. _esm_catalog_storage_mounts:
+
+The same file can describe the mounts that the scanned files live on. Each
+``file://`` asset gets a ``storage:refs`` entry naming its mount point, and
+the Item lists what each mount point is in ``storage:schemes``. A path under a
+mount that is not listed is recorded as online POSIX at its first path
+segment, with no region. A mount point can have more than one segment, and the
+longest one that contains the path is used. ``tier`` is not part of the storage
+extension; the catalog adds it.
+
+.. code-block:: yaml
+
+   storage_mounts:
+     /isibhv: {tier: online, type: posix, region: bremerhaven}
+     /hs: {tier: offline, type: HSM, platform: "scoutfs://hsm.dmawi.de"}
+
+The environment variable ``ESM_CATALOG_STORAGE_MOUNTS`` takes the same mapping
+as JSON.
+
 The commands above cover two of three structural concerns: the CLI running
 locally (``scan``, ``status``), and writing to the server (``push``). The
 third -- reading from the server -- needs no CLI at all: the browser,

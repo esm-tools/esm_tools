@@ -23,6 +23,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from esm_catalog.types import StorageMount, StorageRef
 from esm_catalog.xdg import config_file
 
 # Domain string vocabulary for the client layer — transparent aliases with
@@ -84,6 +85,15 @@ class Settings(BaseSettings):
     #: Default rendering for 'esm-catalog get' when neither --json nor
     #: --pretty is passed on the command line.
     output_format: Literal["json", "pretty"] = "pretty"
+
+    #: Mount points the scanner records in ``storage:schemes``, by mount point.
+    #: A path under a mount that is not listed is recorded as online POSIX at
+    #: its first path segment. Example, in the YAML file::
+    #:
+    #:     storage_mounts:
+    #:       /isibhv: {tier: online, type: posix, region: bremerhaven}
+    #:       /hs: {tier: offline, type: HSM, platform: "scoutfs://hsm.dmawi.de"}
+    storage_mounts: dict[StorageRef, StorageMount] = {}
 
     @property
     def api_url(self) -> Url:

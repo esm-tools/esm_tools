@@ -10,7 +10,19 @@ computer:
             add_export_vars:
                NETLIBLAPACKROOT: "/sw/spack-levante/netlib-lapack-3.9.1-y24c4j/"
                LIBFYAMLROOT: "/sw/spack-levante/libfyaml-0.7.12-fvbhgo/" 
-               ICON_CONFIGURE_COMMAND: "config/dkrz/levante.intel"
+               # relative to ${icon.destination}/build (see comp_command in icon.yaml)
+               ICON_CONFIGURE_COMMAND: "../config/dkrz/levante.intel"
+               FESOM_PATCH_DIR: "${general.esm_configs_dir}/components/fesom/patches"
+               ICON_PATCHES: "${general.icon_patches}"
+            
+            # overwrite the standalone jsbach land input as it 
+            # depends on the ocean grid in case of ICON-FESOM
+            jsbach_ic_dir: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx
+            jsbach_forcing_dir: ${jsbach_ic_dir}
+            # the extpar file must match the JSBACH files (same land-sea mask), i.e. it
+            # also depends on the ocean grid (icon.yaml hard-codes the CORE2 file)
+            extpar_file: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
+
         nesh:
             compiler_mpi: intel2023_ompi416_spack
             #compiler_mpi: intel2023_ompi415
@@ -19,9 +31,19 @@ computer:
             add_export_vars:
                NETLIBLAPACKROOT: "/gxfs_home/sw/spack/spack0.20.1/usr/opt/spack/linux-rocky8-x86_64/oneapi-2023.2.0/netlib-lapack-3.11.0-krwsdhfz7f26fod7vtcjmzmqpscstyks/"
                LIBFYAMLROOT: "/gxfs_home/geomar/smomw235/sw/libfyaml-0.9.6/" 
-               ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intelspack"
+               ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/${general.nesh_icon_configure}"
+               FESOM_PATCH_DIR: "${general.esm_configs_dir}/components/fesom/patches"
+               ICON_PATCHES: "${general.icon_patches}"
                #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intel"
                #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intelmpi"
+            
+            # overwrite the standalone jsbach land input as it 
+            # depends on the ocean grid in case of ICON-FESOM
+            jsbach_ic_dir: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx
+            jsbach_forcing_dir: ${jsbach_ic_dir}
+            # the extpar file must match the JSBACH files (same land-sea mask), i.e. it
+            # also depends on the ocean grid (icon.yaml hard-codes the CORE2 file)
+            extpar_file: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
                 
 general:
     model: icon-fesom 
@@ -32,6 +54,10 @@ general:
     - icon 
     - fesom 
     - yac
+    # ICON configure wrapper on nesh (v3.0 needs the gcc 12 toolchain for memman)
+    nesh_icon_configure: nesh.intelspack
+    # patches applied to the ICON source before building (see comp_command in icon.yaml)
+    icon_patches: ""
     choose_version:
         v1.0:
             couplings:
@@ -39,6 +65,13 @@ general:
         v2.0:
             couplings:
             - fesom-2.7.7-yac+icon-2025.10-public
+        v3.0:
+            couplings:
+            - fesom-2.8-main-yac+icon-2026.10-public
+            nesh_icon_configure: nesh.intelspack-2026
+            # FESOM is a separate YAC executable: skip ICON 2026.10's ICON-O restart
+            # handshake and step-0 atmo-ocean exchange (keeps the 2025.10 coupling sequence)
+            icon_patches: "${general.esm_configs_dir}/components/icon/patches/2026.10-public/0001-external-ocean-no-initial-coupling.patch"
 
     prepcompute_recipe:
         - "compile_model"
@@ -59,12 +92,30 @@ general:
         - "_write_finalized_config"
         - "database_entry"
 
+# because of the hack for standalone, we need this
+# seb-wahl: 11/2026
+icon:
+    # ICON source code is checked out to ${general.model_dir}/${icon.destination}
+    # (see compile_infos in icon.yaml), but esm_master installs the binary
+    # into the setup's bin directory
+    model_dir: ${general.model_dir}/icon-${icon.version}
+    bin_sources:
+       bin_tag: ${general.model_dir}/bin/${executable}
+
+    input_sources:
+      # JSBACH
+      ic_land_soil: ${jsbach_ic_dir}/ic_land_soil.nc
+      # hd file is ocean grid specific in the coupled case
+      bc_land_hd: ${jsbach_ic_dir}/hdpara_${resolution_lc}_${icon.grid_id}_${fesom.resolution}_sc_hfrac_s_v1.nc
+         
 fesom:
     choose_general.version:
        v1.0:
            model_dir: ${general.model_dir}/fesom-2.6
        v2.0:
            model_dir: ${general.model_dir}/fesom-2.7
+       v3.0:
+           model_dir: ${general.model_dir}/fesom-2.8
 
     file_movements:
       input:

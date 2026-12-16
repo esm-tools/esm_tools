@@ -48,8 +48,8 @@ general:
    # --------------------------------------------------------#
    # daily restart
    initial_date: "1850-01-01T00:00:00"       # Initial exp. date
-   final_date: "1850-02-28T00:00:00"         # Final date of the experiment
-   nday: 15
+   final_date: "1850-01-11T00:00:00"         # Final date of the experiment
+   nday: 5
    # monthly restart
    #initial_date: "1850-01-01T00:00:00"       # Initial exp. date
    #final_date: "1850-04-01T00:00:00"         # Final date of the experiment
@@ -115,9 +115,9 @@ icon:
    
    dtime: 450 # 900 is the current default in icon.yaml
    # daily restart and output interval
-   checkpoint_interval: P15D
-   restart_interval: P15D
-   output_interval: P15D
+   checkpoint_interval: P5D
+   restart_interval: P5D
+   output_interval: P5D
    # monthly restart and output interval
    #checkpoint_interval: P01M
    #restart_interval: P01M
@@ -175,7 +175,7 @@ fesom:
    #restart_unit: "y" # yearly restarts
    #restart_unit: "m" # monthly restarts 
    restart_unit: "d" # daily restarts
-   restart_rate: "15"
+   restart_rate: "5"
    add_namelist_changes:
       namelist.ice:
          ice_therm: # use Sveta's setting here, only diff to IF-SW022

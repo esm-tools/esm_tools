@@ -18,7 +18,8 @@ mesh_path: ${mesh_dir}
 save_path: "${base_dir}/${expid}/viz/fesom"
 
 which_clim: 'phc3'
-clim_path: '/work/ab0246/a270092/input/fesom2/hydrography/phc3.0/phc3.0_annual.nc'
+#clim_path: '/work/ab0246/a270092/input/fesom2/hydrography/phc3.0/phc3.0_annual.nc'
+clim_path: "${fesom.climate_data_dir}/phc3.0_annual.nc"
 
 ncol: 2
 box: None

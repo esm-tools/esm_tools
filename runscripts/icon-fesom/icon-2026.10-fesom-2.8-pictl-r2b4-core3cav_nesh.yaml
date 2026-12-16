@@ -1,0 +1,226 @@
+# ICON-FESOM v3.0: ICON icon-2026.10-public (R02B04) + FESOM 2.8 (main, YAC) on CORE3 WITH ice-shelf cavities
+# - FESOM: use_cavity=.true. (fesom.with_cavity), cavity nodes are masked out of the YAC coupling
+#   (local patch, see configs/components/fesom/patches/2.8-main-yac/)
+# - ICON land files: ${input_dir}/0012-CORE3/land/r00xx (land-sea mask from the CORE3 mesh with
+#   cavities counted as land)
+# - cold start (no CORE3 restarts exist yet): ICON from ifs2icon, FESOM from PHC3 (extrapolated into cavities)
+# - FESOM tuning (GM/Redi, K_hor, momix, salt balance, ALE, partial cells, sea ice) follows AWI-ESM3 CORE3,
+#   which is not final yet and may change
+# - default: 1-year test run; production values are given in the comments (nyear, final_date, restarts)
+computer:
+    input_dir: /gxfs_work/geomar/smomw580/foci_input2//ICON-FESOM/icon-xpp
+    use_hyperthreading: False
+    additional_flags: 
+        - "--tasks-per-node=32"
+        - "--constraint=sapphire"
+        #- "--threads-per-core=2"
+        #- "--nnodes=52"
+    # launcher_flags: -l --kill-on-bad-exit=1 --nodes=${SLURM_JOB_NUM_NODES:-1} --distribution=plane --hint=nomultithread --ntasks=$((no_of_nodes * mpi_procs_pernode)) --ntasks-per-node=${mpi_procs_pernode} --cpus-per-task=${OMP_NUM_THREADS}
+    # srun
+    #launcher: srun 
+    #launcher_flags: "--mpi=pmix -l --kill-on-bad-exit=1 --hint=nomultithread --distribution=plane" 
+    # mpirun
+    launcher: mpirun
+    launcher_flags: ""
+    #launcher_flags: "--mca mpi_yield_when_idle 1 --mca btl_tcp_sndbuf 0 --mca btl_tcp_rcvbuf 0 -mca pml ob1 --mca btl tcp,vader,self"
+    check_error:
+      "srun: error:" :
+          frequency: 30
+          method: "kill" # default is kill
+          message: "SLURM ERROR: slurm ended with an error, good luck."
+          file: "stdout"
+      "Lookup table problem" :
+          frequency: 30
+          method: "kill" # default is kill
+          message: "The good old lookup table overflow."
+          file: "stdout"
+      "write_blowup" :
+          frequency: 30
+          method: "kill" # default is kill
+          message: "FESOM2 exploded."
+          file: "stdout"
+
+    post_run_commands: 
+       - "jobinfo"
+general:
+   use_venv: false
+   homedir: !ENV ${HOME}
+   setup_name: icon-fesom
+   compute_time: "04:00:00"   # 1-year test (guess: CORE3 + FESOM 900 s); CORE2 needed ~48:00:00 for 35 years
+   account: None 
+   # --- PLEASE READ CAREFULLY ------------------------------#
+   # if the restart date does not match ini_parent_date you have to modify the ICON restart
+   # as follows prior to starting the simulation
+   # "ncatted -a tc_startdate,global,o,c,'1850-01-01T00:00:00Z' multifile_restart_atmo.mfr/attributes.nc" 
+   # multifile_restart_atmo.mfr is a link to 
+   # ${icon.parent_restart_dir}/${parent_expid}_restart_atm_${start_rsttime}.mfr 
+   # --------------------------------------------------------#
+   # daily restart
+   #initial_date: "1850-01-01T00:00:00"       # Initial exp. date
+   #final_date: "1850-01-03T00:00:00"         # Final date of the experiment
+   #nday: 1
+   # monthly restart
+   #initial_date: "1850-01-01T00:00:00"       # Initial exp. date
+   #final_date: "1850-04-01T00:00:00"         # Final date of the experiment
+   #nmonth: 1
+   # yearly restart
+   initial_date: "1850-01-01T00:00:00"       # Initial exp. date
+   final_date: "1851-01-01T00:00:00"         # Final date of the experiment
+   # set length and unit, both are used to set ICON and FESOM time intervals correctly
+   # multiyear
+   nyear: 1     # test; 35 for production (then final_date e.g. 1990, restart_interval P35Y)
+   
+   lresume: False
+   #ini_parent_exp_id: "IF-SW003"
+   #ini_parent_date: "18510101"
+   #ini_parent_dir: "/work/bm1514/b350071/esm-experiments/${ini_parent_exp_id}/restart"
+   ini_parent_exp_id: "exp011"
+   ini_parent_date: "20700101"
+   ini_parent_dir: "/work/bb0519/foci_input2/ICON-FESOM/ICON_FESOM_RESTART/${ini_parent_exp_id}"
+   
+   base_dir: ${homedir}/esm/esm-experiments/ 
+   model_dir: ${homedir}/esm/models/icon-fesom-${general.version}
+   version: "v3.0"
+
+yac:
+   lresume: ${general.lresume}
+   input_sources:
+      # IF-SW028 settings (also writes river_runoff_weights.nc and yac_grids.nc, useful to check the
+      # new CORE3 coupling). TODO: river spread distances were tuned for CORE2, re-check for CORE3
+      coupling_yaml: ${computer.pool_directories.focipool}/ICON-FESOM/YAC/coupling_core2_r2b4.yaml
+
+icon:
+   lresume: ${general.lresume}
+   #ini_parent_exp_id: ${general.ini_parent_exp_id} 
+   #ini_parent_date: ${general.ini_parent_date} 
+   #ini_parent_dir: ${general.ini_parent_dir} 
+   #scenario: 'cmip7hist'
+   monitoring: True 
+   monitoringscript: "run_qp_driver_r2b4_icon-esm-tools.sh"
+   # As icon insist on having the restart files in link that points to a directory
+   # we have to run this pre_run_command, this can hopefully change in the future
+   pre_run_commands: 
+       - "ulimit -c 0"
+       - "ulimit -a"
+       #- "LD_LIBRARY_PATH=/sw/spack-levante/libfyaml-0.7.12-fvbhgo/lib:$LD_LIBRARY_PATH"
+       # TODO install into foci_input2 on smomw580
+       - "LD_LIBRARY_PATH=/gxfs_work/geomar/smomw235/sw/libfyaml-0.9.6/lib:$LD_LIBRARY_PATH"
+       - "cd ${work_dir}"
+       - "rm -f multifile_restart_atmo.mfr"
+       - "ln -sf ${icon.parent_restart_dir}/${parent_expid}_restart_atm_${start_rsttime}.mfr multifile_restart_atmo.mfr"
+         # overcome limitation of f90nml who cannot handle the duplicate namelists output_nml in NAMELIST_atm correctly
+       - sed -i s/\'icon_/\'${general.expid}_/ NAMELIST_*
+   choose_general.version:
+      v1.0: # sveta's version, 
+         version: "2025.04-public-sl"
+      v2.0:
+         version: "2025.10-public"
+      v3.0:
+         version: "2026.10-public"
+
+   resolution: "R02B04"
+   grid_id: "0012"
+   nproc: 256
+   #omp_num_threads: 8
+   #nproc: 2560
+   #nproc: 1488
+   #nproc: 2560
+   omp_num_threads: 1
+   
+   dtime: 450 # 900 is the current default in icon.yaml
+   # daily restart and output interval
+   #checkpoint_interval: P01D
+   #restart_interval: P01D
+   #output_interval: P01D
+   # monthly restart and output interval
+   #checkpoint_interval: P01M
+   #restart_interval: P01M
+   #output_interval: P01M
+   # yearly restart and monthly output interval
+   checkpoint_interval: P01Y   # P05Y for production
+   restart_interval: P${general.nyear}Y
+   output_interval: P01M
+
+   # awi is the tuning from AWI (Svetlana Loza) based on slo1826 ICON-XPP experiment
+   # https://gitlab.dkrz.de/icon/icon-nwp/-/wikis/ICON-Seamless/CMIP7-Experiments#tuning-experiments-with-icon-xpp-release-configuration-of-112024
+   # geomar is Sebastian's tuning based on kcmPi019 (latest DWD as of 03/2026) ICON-XPP run
+   # https://gitlab.dkrz.de/icon/icon-nwp/-/wikis/ICON-Seamless/CMIP7-Experiments#branch-iconbackports-release-202510-2
+   namelist_dir: "${general.esm_namelist_dir}/icon/${icon.version}/${icon.resolution}/"
+   # example, change a namelist parameter
+   # be aware of typos, use the exact name as in the namelist 
+   # otherwise a new namelist parameter will be created which will 
+   # not be recognized by ICON.
+   #add_namelist_changes:
+   #   NAMELIST_atm:
+   #      nwp_tuning_nml:
+   #         tune_entrorg: 2.2e-3
+   add_namelist_changes:
+      NAMELIST_atm:
+         nwp_tuning_nml: # also updated in templates, kept here for reference
+            tune_entrorg: 0.0021
+            tune_box_liq_asy: 3.35
+         run_nml:
+            msg_level: 7 
+         # TODO: fix the templates instead
+         output_nml:
+            # output_interval: "${output_interval}"
+            # file_interval must be > output_interval
+            file_interval: "P01YT1S"
+fesom:
+   lresume: ${general.lresume}
+   ini_parent_date: $((${general.ini_parent_date} - ${fesom.time_step}seconds)) 
+   choose_lresume:
+      True:
+         choose_general.run_number:
+            1:
+               #lasttime: '85950'
+               restart_in_sources:
+                  par_oce_restart: ${ini_parent_dir}/fesom.${ini_parent_date!syear}.oce.restart/*.nc
+                  par_ice_restart: ${ini_parent_dir}/fesom.${ini_parent_date!syear}.ice.restart/*.nc
+
+   #mesh_dir: /work/ab0246/a270092/input/fesom2/core2/ # trailing slash is important
+   #mesh_dir: /home/b/b350071/svetas_experiment/exp011/fesom/FESOM2_one_year_input/mesh/core2/ 
+   # mesh_dir: /work/bb0519/foci_input2/ICON-FESOM/FESOM2/MESHES_FESOM2.1/core2/ 
+   version: "2.8-main-yac"
+   resolution: "CORE3"
+   with_cavity: true   # sets use_cavity=.true. in namelist.config
+   # CORE3: 900 s keeps the 30 min YAC coupling period (multiple of ICON dtime 450 s and FESOM 900 s).
+   # AWI-ESM3 runs CORE3 with 1200 s (900/600 s during spin-ups). Option: time_step 1200 together with
+   # a 1 h coupling period, i.e. a copy of coupling_core2_r2b4.yaml with all `coupling_period: PT30M`
+   # replaced by PT60M (3600 s is a multiple of 450 s and 1200 s; 1800 s is not a multiple of 1200 s).
+   # step_per_day in namelist.config is derived from time_step by esm_tools.
+   time_step: 900
+   #nproc: 144 # use for daily restarts 
+   nproc: 128 # CORE3 partitions available: 128, 256, 512
+   #nproc: 512  # use for monthly or yearly restarts with CORE2
+   #nproc: 4096
+   #nproc: 1280
+   #nproc: 1920
+   restart_unit: "y" # yearly restarts
+   #restart_unit: "m" # monthly restarts 
+   #restart_unit: "d" # daily restarts
+   restart_rate: "1"   # "5" for production
+   # differences between exp009 (R02B04) 
+   # and exp011 (R02B05) from Svetlana Loza
+   add_namelist_changes:
+      namelist.config:
+         timestep:
+            run_length: ${general.nyear}
+            run_length_unit: 'y'
+         restart_log:
+            restart_length: "${restart_rate}"
+            restart_length_unit: "${restart_unit}"
+            raw_restart_length: "${restart_rate}"
+            raw_restart_length_unit: "${restart_unit}"
+            bin_restart_length: "${restart_rate}"
+            bin_restart_length_unit: "${restart_unit}"
+      # CORE2 (v2.0) sea-ice tuning removed for CORE3, AWI-ESM3 values from the template are used
+      # (AWI setup not final yet, may change): h0 0.5 (v2.0: 1.0). albsn/albsm (v2.0: 0.83/0.77) have
+      # no effect with YAC coupling, FESOM's ice albedo is only sent to the atmosphere via OASIS.
+   
+   #add_input_files:
+       #fesom_griddes: fesom_griddes
+   #add_input_sources:
+       #fesom_griddes: ${computer.pool_directories.focipool}/ICON-FESOM/YAC/core2_griddes_elements.nc  
+   #add_input_in_work: 
+       #fesom_griddes: core2_griddes_elements.nc

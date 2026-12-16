@@ -1,0 +1,81 @@
+From a9d2a823492ce2f8fec462729c2cfe88d7fcc8f9 Mon Sep 17 00:00:00 2001
+From: Sebastian Wahl <swahl@geomar.de>
+Date: Wed, 9 Dec 2026 13:52:24 +0100
+Subject: [PATCH] YAC: mask out ice-shelf cavity nodes (ulevels_nod2D>1) in
+ coupling fields
+
+Cavity nodes have no contact with the atmosphere. Define a YAC mask on the
+fesom_grid cells and use yac_fdef_field_mask for all send/recv fields, so
+cavity nodes neither send SST/sea ice to ICON nor receive atmospheric fluxes
+or river runoff (receive buffers are zeroed before yac_fget). No effect with
+use_cavity=.false. (ulevels_nod2D == 1 everywhere).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/cpl_yac_driver.F90 | 23 ++++++++++++++++++++---
+ 1 file changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/src/cpl_yac_driver.F90 b/src/cpl_yac_driver.F90
+index 17274c69..1314c905 100644
+--- a/src/cpl_yac_driver.F90
++++ b/src/cpl_yac_driver.F90
+@@ -9,7 +9,7 @@ module cpl_yac_driver
+   save
+ 
+   character(len=*), PARAMETER   :: comp_name = "fesom2"
+-  integer :: comp_id, grid_id, points_id
++  integer :: comp_id, grid_id, points_id, mask_id
+   integer :: send_field_id(4), recv_field_id(12)
+   real(kind=WP), dimension(:,:),   allocatable   :: a2o_fcorr_stat  !flux correction statistics for the output
+   integer, parameter         :: nsend = 2
+@@ -98,6 +98,7 @@ contains
+     integer :: ierr, i, j, k, nbr_vertices, nbr_boundary_nodes, nbr_connections, vtx_idx, c2v_idx
+     integer :: curr_elem, curr_edge
+     logical, allocatable :: node_is_boundary(:)
++    logical, allocatable :: node_is_open_ocean(:)
+     character(len=8)           :: dt_str
+     character(LEN=24) :: startdatetime
+ 
+@@ -237,13 +238,29 @@ contains
+          mesh%geo_coord_nod2D(2,1:partit%myDim_nod2D), &
+          points_id)
+ 
++    ! Mask out nodes under ice-shelf cavities (top layer below the surface,
++    ! ulevels_nod2D > 1): they have no contact with the atmosphere, so they
++    ! must neither send to nor receive from the atmosphere. Without cavities
++    ! (use_cavity=.false.) ulevels_nod2D == 1 everywhere and nothing is masked.
++    ! Masked target points are not written by yac_fget, the receive buffers
++    ! are zeroed beforehand (gen_forcing_couple.F90), so cavity nodes get zero
++    ! fluxes and no river runoff.
++    ALLOCATE(node_is_open_ocean(partit%myDim_nod2D))
++    node_is_open_ocean = mesh%ulevels_nod2D(1:partit%myDim_nod2D) == 1
++    CALL yac_fdef_mask(grid_id, &
++         partit%myDim_nod2D, &
++         YAC_LOCATION_CELL, &
++         node_is_open_ocean, &
++         mask_id)
++    DEALLOCATE(node_is_open_ocean)
++
+     cpl_send( 1)='sst_feom' ! 1. sea surface temperature [°C]      ->
+     cpl_send_collection_size(1) = 1
+     cpl_send( 2)='ocean_sea_ice_bundle'
+     cpl_send_collection_size(2) = 3
+ 
+     DO i=1,nsend
+-       CALL yac_fdef_field(cpl_send(i), comp_id, [points_id], 1, &
++       CALL yac_fdef_field_mask(cpl_send(i), comp_id, [points_id], [mask_id], 1, &
+             cpl_send_collection_size(i), &
+             dt_str, YAC_TIME_UNIT_MILLISECOND, send_field_id(i))
+     END DO
+@@ -264,7 +281,7 @@ contains
+ !SL----------------------------------
+ 
+     DO i=1,nrecv
+-       CALL yac_fdef_field(cpl_recv(i), comp_id, [points_id], 1, cpl_recv_collection_size(i), &
++       CALL yac_fdef_field_mask(cpl_recv(i), comp_id, [points_id], [mask_id], 1, cpl_recv_collection_size(i), &
+             dt_str, YAC_TIME_UNIT_MILLISECOND, recv_field_id(i))
+     END DO
+ 
+-- 
+2.31.1
+

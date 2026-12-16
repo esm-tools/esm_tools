@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Optional
+from typing import Mapping, Optional
 
 from pystac import Asset, Item, Link
 from upath import UPath
@@ -21,7 +21,8 @@ from esm_catalog.models import ExperimentMetadata
 from esm_catalog.plugins import get_plugin_manager
 from esm_catalog.registry import Extension
 from esm_catalog.stac_ext import apply_extension
-from esm_catalog.types import FileMetadata, Href
+from esm_catalog.storage_refs import apply_storage
+from esm_catalog.types import FileMetadata, Href, StorageMount, StorageRef
 
 ItemId = str
 """A STAC Item id: ``{component}-{stream}``, e.g. 'fesom-restart', 'echam-echam_nc'."""
@@ -41,6 +42,7 @@ def make_item(
     path: Path | UPath | str,
     file_metadata: FileMetadata,
     exp_metadata: ExperimentMetadata,
+    storage_mounts: Optional[Mapping[StorageRef, StorageMount]] = None,
 ) -> Item:
     """Construct a STAC Item for a single output file.
 
@@ -53,6 +55,10 @@ def make_item(
     exp_metadata : ExperimentMetadata
         Experiment identity and pre-scanned config (experiment_id, namelists,
         paleo config). Contacts are set on the Collection.
+    storage_mounts : mapping, optional
+        The mounts of ``Settings.storage_mounts``, by mount point; the default
+        is the configured ones. They decide the ``storage:schemes`` of the item
+        (see :mod:`esm_catalog.storage_refs`).
 
     Returns
     -------
@@ -109,6 +115,8 @@ def make_item(
 
     if file_metadata.checksum or file_metadata.size is not None:
         apply_extension(item, Extension.file, validate=False)
+
+    apply_storage(item, storage_mounts)
 
     # hints: a free-form payload an extension can use to share values across
     # its own calls (see esm_catalog.namelist/paleo, which memoize their own

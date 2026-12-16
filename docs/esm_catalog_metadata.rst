@@ -89,6 +89,11 @@ look like ``temp2.echam.185001.a91b3c4d``.
    * - path
      - ``assets.data.href``
      - Local path or full URL (``sftp://…``) as seen from the scan root
+   * - where the file is
+     - ``assets.data.storage:refs``; ``storage:schemes`` on the Item
+     - storage extension; the reference is the mount point of a ``file://``
+       path (``/isibhv``), described under ``storage_mounts`` in the config
+       file (see :ref:`the config file <esm_catalog_storage_mounts>`)
    * - which component wrote it
      - ``component``
      - from the tidy log entry

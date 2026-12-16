@@ -88,7 +88,7 @@ def test_url_appended_once(item):
 def test_make_item_without_dims_has_no_datacube(temp_nc):
     item = make_item(temp_nc, make_file_metadata(), make_exp_metadata())
     assert "cube:dimensions" not in item.properties
-    assert item.stac_extensions == []
+    assert DATACUBE_URL not in item.stac_extensions
 
 
 def test_make_item_with_dims_applies_datacube(temp_nc):

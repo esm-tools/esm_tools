@@ -1,0 +1,49 @@
+icon-fesom v3.0 (TEST, not active by default): send the atmosphere->ocean wind stress WITHOUT YAC fractional masks
+
+ICON 2026.10 enables YAC fractional masks for the u/v-stress bundles (water part with frac_w, ice part with
+frac_i). YAC then computes F_t = sum(w f F)/sum(w f) * sum(w). With hcsbb (bernstein_bezier) weights, which can be
+negative, sum(w f) can approach zero near coasts / closed ice and the received stress explodes (IF-test05:
+up to 1e4 N/m2 in Kotzebue Sound -> FESOM blowup). This patch restores the ICON 2025.10 (icon-fesom v2.0) behaviour
+for the stress only; heat flux and sea-ice bundles keep their fractional masks (conservative interpolation).
+
+diff --git a/src/coupling/mo_atmo_ocean_coupling.f90 b/src/coupling/mo_atmo_ocean_coupling.f90
+index e61b9cf59..d589eff48 100644
+--- a/src/coupling/mo_atmo_ocean_coupling.f90
++++ b/src/coupling/mo_atmo_ocean_coupling.f90
+@@ -130,8 +130,8 @@ CONTAINS
+ #endif
+ 
+     IF (iforcing == inwp) THEN
+-      CALL cpl_enable_frac_mask(out_field_ids%umfl)
+-      CALL cpl_enable_frac_mask(out_field_ids%vmfl)
++      ! icon-fesom patch: wind stress sent WITHOUT fractional masks (as in ICON 2025.10). With the
++      ! non-positive hcsbb weights, frac-mask normalisation produced stress spikes of O(1e3-1e4) N/m2.
+       CALL cpl_enable_frac_mask(out_field_ids%heatflx)
+       CALL cpl_enable_frac_mask(out_field_ids%seaice_atm)
+     END IF
+diff --git a/src/coupling/mo_nwp_ocean_coupling.f90 b/src/coupling/mo_nwp_ocean_coupling.f90
+index 71a273b70..36cba5e6e 100644
+--- a/src/coupling/mo_nwp_ocean_coupling.f90
++++ b/src/coupling/mo_nwp_ocean_coupling.f90
+@@ -446,8 +446,8 @@ CONTAINS
+ 
+       CALL cpl_put_field( &
+         routine, out_field_ids%umfl, 'u-stress', p_patch%n_patch_cells, &
+-        field_1=tx%umfl_s_w, frac_mask_1=tx%frac_w, &
+-        field_2=tx%umfl_s_i, frac_mask_2=tx%frac_i)
++        field_1=tx%umfl_s_w, &
++        field_2=tx%umfl_s_i)  ! icon-fesom patch: no fractional masks on the wind stress
+ 
+       !------------------------------------------------
+       !  Send meridional wind stress bundle
+@@ -457,8 +457,8 @@ CONTAINS
+ 
+       CALL cpl_put_field( &
+         routine, out_field_ids%vmfl, 'v-stress', p_patch%n_patch_cells, &
+-        field_1=tx%vmfl_s_w, frac_mask_1=tx%frac_w, &
+-        field_2=tx%vmfl_s_i, frac_mask_2=tx%frac_i)
++        field_1=tx%vmfl_s_w, &
++        field_2=tx%vmfl_s_i)  ! icon-fesom patch: no fractional masks on the wind stress
+ 
+       !------------------------------------------------
+       !  Send surface fresh water flux bundle

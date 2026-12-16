@@ -1,0 +1,53 @@
+ICON 2026.10-public: coupling to an ocean that is a separate YAC executable (FESOM)
+
+ICON 2026.10 added a startup handshake in cpl_construct in which the ICON-O root
+broadcasts oce_restart over icon_work_comm, and a step-0 atmo-ocean exchange
+(mo_nh_stepping: lput=.NOT.oce_restart, lget=.NOT.atmo_restart). Both assume the
+ocean is ICON-O. With FESOM, oce_root is never set (no ocean entry in the master
+namelist) -> "key 'oce_restart' not found" abort; FESOM also does no step-0 exchange.
+
+oce_root now defaults to -1 (no ICON-O in this executable). Then the handshake is
+skipped and oce_restart = atmo_restart = .TRUE., i.e. no step-0 exchange (as ICON
+does for AES). Together with src_lag/tgt_lag 1 in coupling.yaml this is the coupling
+sequence of ICON 2025.10. ICON-A + ICON-O setups are unchanged (oce_root >= 0).
+
+Applied by compile_infos.comp_command in icon.yaml via ICON_PATCHES
+(general.icon_patches in configs/setups/icon-fesom/icon-fesom.yaml, v3.0).
+
+--- a/src/configure_model/mo_master_config.f90
++++ b/src/configure_model/mo_master_config.f90
+@@ -100,7 +100,11 @@
+   ! Their purpose is to communicate the components' initialization method to the other components.
+   ! The root variables contain the rank that communicates to the other components' workers.
+   LOGICAL :: atmo_restart = .FALSE., oce_restart = .FALSE. , waves_restart = .FALSE.
+-  INTEGER :: atmo_root, oce_root, waves_root
++  INTEGER :: atmo_root, waves_root
++  ! icon-fesom patch: -1 = no ocean component in this ICON executable (oce_root is only set
++  ! in mo_master_init for an ICON-O entry in the master namelist; an ocean coupled through
++  ! YAC as a separate executable, e.g. FESOM, leaves it unset).
++  INTEGER :: oce_root = -1
+ 
+ CONTAINS
+ 
+--- a/src/coupling/mo_coupling_utils.f90
++++ b/src/coupling/mo_coupling_utils.f90
+@@ -214,8 +214,17 @@
+       & CALL CouplingSettings%init(.true.)
+       IF(my_process_is_atmo()) THEN
+         IF(is_coupled_to_ocean()) THEN
+-          CALL CouplingSettings%bcast(oce_root, icon_work_comm)
+-          CALL CouplingSettings%get("oce_restart",oce_restart)
++          IF(oce_root >= 0) THEN
++            CALL CouplingSettings%bcast(oce_root, icon_work_comm)
++            CALL CouplingSettings%get("oce_restart",oce_restart)
++          ELSE
++            ! icon-fesom patch: the ocean is a separate executable (FESOM) that does
++            ! not take part in this handshake and does no initial coupling exchange.
++            ! Skip the initial exchange in both directions (as for AES below), which
++            ! gives the same coupling sequence as ICON 2025.10.
++            oce_restart  = .TRUE.
++            atmo_restart = .TRUE.
++          ENDIF
+         ENDIF
+         IF(iforcing .EQ. iaes) THEN
+           !For now do not use initial coupling for AES

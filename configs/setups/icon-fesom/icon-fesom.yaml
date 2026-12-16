@@ -13,6 +13,7 @@ computer:
                # relative to ${icon.destination}/build (see comp_command in icon.yaml)
                ICON_CONFIGURE_COMMAND: "../config/dkrz/levante.intel"
                FESOM_PATCH_DIR: "${general.esm_configs_dir}/components/fesom/patches"
+               ICON_PATCHES: "${general.icon_patches}"
             
             # overwrite the standalone jsbach land input as it 
             # depends on the ocean grid in case of ICON-FESOM
@@ -32,6 +33,7 @@ computer:
                LIBFYAMLROOT: "/gxfs_home/geomar/smomw235/sw/libfyaml-0.9.6/" 
                ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/${general.nesh_icon_configure}"
                FESOM_PATCH_DIR: "${general.esm_configs_dir}/components/fesom/patches"
+               ICON_PATCHES: "${general.icon_patches}"
                #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intel"
                #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intelmpi"
             
@@ -54,6 +56,8 @@ general:
     - yac
     # ICON configure wrapper on nesh (v3.0 needs the gcc 12 toolchain for memman)
     nesh_icon_configure: nesh.intelspack
+    # patches applied to the ICON source before building (see comp_command in icon.yaml)
+    icon_patches: ""
     choose_version:
         v1.0:
             couplings:
@@ -65,6 +69,9 @@ general:
             couplings:
             - fesom-2.8-main-yac+icon-2026.10-public
             nesh_icon_configure: nesh.intelspack-2026
+            # FESOM is a separate YAC executable: skip ICON 2026.10's ICON-O restart
+            # handshake and step-0 atmo-ocean exchange (keeps the 2025.10 coupling sequence)
+            icon_patches: "${general.esm_configs_dir}/components/icon/patches/2026.10-public/0001-external-ocean-no-initial-coupling.patch"
 
     prepcompute_recipe:
         - "compile_model"

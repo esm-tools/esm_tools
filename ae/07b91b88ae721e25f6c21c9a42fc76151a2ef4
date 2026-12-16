@@ -1,0 +1,38 @@
+src/esm_catalog/storage_refs.py
+  s_bf81d677e1e47c::t_73a9b908e423fe 1-145
+tests/test_esm_catalog/test_storage_refs.py
+  s_bf81d677e1e47c::t_a980412b77ddc6 1-236
+  s_bf81d677e1e47c::t_d1e1b1d68d827c 237-238
+docs/esm_catalog_metadata.rst
+  s_bf81d677e1e47c::t_dd49835b473fb5 92-96
+docs/esm_catalog_services.rst
+  s_bf81d677e1e47c::t_31bfaffe191009 61-79
+src/esm_catalog/config.py
+  s_bf81d677e1e47c::t_6095a28983bca6 26,89-97
+src/esm_catalog/item.py
+  s_bf81d677e1e47c::t_c18d8c3ad04b03 15,24-25,45,58-61,119-120
+src/esm_catalog/push.py
+  s_bf81d677e1e47c::t_3bae7f5c385e33 37,41,312-339,473
+src/esm_catalog/registry.py
+  s_bf81d677e1e47c::t_322a76b7129f23 29,39
+src/esm_catalog/types.py
+  s_bf81d677e1e47c::t_b5d039c36dbaa1 47-70
+tests/test_esm_catalog/test_stac_datacube.py
+  s_bf81d677e1e47c::t_9decbfbd6c98f7 91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae07b91b88ae721e25f6c21c9a42fc76151a2ef4",
+  "prompts": {},
+  "sessions": {
+    "s_bf81d677e1e47c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4aa62f6b-31b3-4ded-a4b0-5819a69c07ee",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

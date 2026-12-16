@@ -1,0 +1,44 @@
+setup.cfg
+  h_7e65f110106296 2
+setup.py
+  h_7e65f110106296 185
+src/esm_archiving/__init__.py
+  h_7e65f110106296 7
+src/esm_calendar/__init__.py
+  h_7e65f110106296 5
+src/esm_cleanup/__init__.py
+  h_7e65f110106296 5
+src/esm_database/__init__.py
+  h_7e65f110106296 5
+src/esm_environment/__init__.py
+  h_7e65f110106296 5
+src/esm_master/__init__.py
+  h_7e65f110106296 5
+src/esm_motd/__init__.py
+  h_7e65f110106296 5
+src/esm_parser/__init__.py
+  h_7e65f110106296 5
+src/esm_plugin_manager/__init__.py
+  h_7e65f110106296 5
+src/esm_profile/__init__.py
+  h_7e65f110106296 5
+src/esm_runscripts/__init__.py
+  h_7e65f110106296 5
+src/esm_tests/__init__.py
+  h_7e65f110106296 5
+src/esm_tools/__init__.py
+  h_7e65f110106296 26
+src/esm_utilities/__init__.py
+  h_7e65f110106296 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "686819a69311690f333fdf5e6636de2a3d7687e7",
+  "prompts": {},
+  "humans": {
+    "h_7e65f110106296": {
+      "author": "Paul Gierz <paul.gierz@awi.de>"
+    }
+  }
+}

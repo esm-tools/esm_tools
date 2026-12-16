@@ -182,6 +182,6 @@ setup(
     test_suite="tests",
     tests_require=test_requirements,
     url="https://github.com/esm-tools/esm_tools",
-    version="6.72.2",
+    version="6.73.0",
     zip_safe=False,
 )

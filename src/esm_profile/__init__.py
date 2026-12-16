@@ -2,6 +2,6 @@
 
 __author__ = """Dirk Barbi"""
 __email__ = "dirk.barbi@awi.de"
-__version__ = "6.72.2"
+__version__ = "6.73.0"
 
 from .esm_profile import *

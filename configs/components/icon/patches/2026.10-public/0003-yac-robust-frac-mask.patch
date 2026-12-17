@@ -1,0 +1,1052 @@
+diff --git a/externals/yac/src/core/interpolation/interp_weights.c b/externals/yac/src/core/interpolation/interp_weights.c
+index 5e8d6300c..57ab54e1e 100644
+--- a/externals/yac/src/core/interpolation/interp_weights.c
++++ b/externals/yac/src/core/interpolation/interp_weights.c
+@@ -4908,7 +4908,7 @@ struct yac_interpolation *  yac_interp_weights_get_interpolation_ext(
+   struct yac_interpolation_gen_config const * config,
+   int is_source, int is_target) {
+ 
+-  return
++  struct yac_interpolation * interp =
+     yac_interp_weights_get_interpolation_(
+       weights,
+       yac_interpolation_gen_config_get_reorder(config),
+@@ -4918,6 +4918,13 @@ struct yac_interpolation *  yac_interp_weights_get_interpolation_ext(
+       yac_interpolation_gen_config_get_scaling_summand(config),
+       yac_interpolation_gen_config_get_yaxt_exchanger_name(config),
+       is_source, is_target);
++
++  yac_interpolation_set_frac_mask_safeguards(
++    interp,
++    yac_interpolation_gen_config_get_frac_mask_rel_tol(config),
++    yac_interpolation_gen_config_get_frac_mask_clip(config));
++
++  return interp;
+ }
+ 
+ static Xt_redist * generate_src_field_exchange_redists(
+diff --git a/externals/yac/src/core/interpolation/interpolation.c b/externals/yac/src/core/interpolation/interpolation.c
+index 4b81c15f8..7454f15bb 100644
+--- a/externals/yac/src/core/interpolation/interpolation.c
++++ b/externals/yac/src/core/interpolation/interpolation.c
+@@ -15,6 +15,7 @@
+ #include "ppm/core.h"
+ #include "utils_core.h"
+ #include "interpolation/interpolation_internal.h"
++#include "interpolation/interpolation_utils.h"
+ #include "interpolation/operators/interp_operator_internal.h"
+ #include "interpolation/operators/interp_operator_fixed.h"
+ #include "interpolation/operators/interp_operator_direct.h"
+@@ -48,6 +49,8 @@ struct yac_interpolation {
+   double frac_mask_fallback_value;
+ 
+   double scale_factor;
++  double frac_mask_rel_tol;
++  int frac_mask_clip;
+   double scale_summand;
+ };
+ 
+@@ -87,6 +90,8 @@ struct yac_interpolation * yac_interpolation_new(
+     "\"%lf\" is not a valid scaling summand", scale_summand);
+ 
+   interp->scale_factor = scale_factor;
++  interp->frac_mask_rel_tol = 0.0;
++  interp->frac_mask_clip = 0;
+   interp->scale_summand = scale_summand;
+ 
+   return interp;
+@@ -192,6 +197,26 @@ void yac_interpolation_add_weight_sum_mvp_at_tgt(
+       YAC_FRAC_MASK_VALUE_IS_VALID(interp->frac_mask_fallback_value)));
+ }
+ 
++void yac_interpolation_set_frac_mask_safeguards(
++  struct yac_interpolation * interp,
++  double frac_mask_rel_tol, int frac_mask_clip) {
++
++  YAC_ASSERT_F(
++    frac_mask_rel_tol >= 0.0,
++    "%lf is not a valid frac_mask_rel_tol", frac_mask_rel_tol);
++
++  interp->frac_mask_rel_tol = frac_mask_rel_tol;
++  interp->frac_mask_clip = frac_mask_clip != 0;
++}
++
++// Makes the robust fractional masking options of this interpolation
++// visible to the target field computation kernels (see
++// interpolation_utils.h). Called before every operator call that may
++// compute target values.
++#define SET_FRAC_MASK_SAFEGUARDS(INTERP) \
++  yac_frac_mask_robust_set_current( \
++    (INTERP)->frac_mask_rel_tol, (INTERP)->frac_mask_clip)
++
+ struct yac_interpolation * yac_interpolation_copy(
+   struct yac_interpolation * interp) {
+ 
+@@ -208,6 +233,9 @@ struct yac_interpolation * yac_interpolation_copy(
+     interp_copy->interps[i] =
+       yac_interp_operator_copy(interp->interps[i]);
+ 
++  interp_copy->frac_mask_rel_tol = interp->frac_mask_rel_tol;
++  interp_copy->frac_mask_clip = interp->frac_mask_clip;
++
+   interp_copy->is_source = interp->is_source;
+   interp_copy->is_target = interp->is_target;
+ 
+@@ -232,6 +260,7 @@ void yac_interpolation_execute_frac(
+     "interpolation was not built for dynamic fractional masking, "
+     "use yac_interpolation_execute instead");
+ 
++  SET_FRAC_MASK_SAFEGUARDS(interp);
+   for (size_t i = 0; i < interp->interp_count; ++i)
+     yac_interp_operator_execute(
+       interp->interps[i], src_fields, src_frac_masks, tgt_field,
+@@ -274,6 +303,7 @@ void yac_interpolation_execute_put_frac(
+ 
+   if (!interp->is_source) return;
+ 
++  SET_FRAC_MASK_SAFEGUARDS(interp);
+   for (size_t i = 0; i < interp->interp_count; ++i)
+     yac_interp_operator_execute_put(
+       interp->interps[i], src_fields, src_frac_masks,
+@@ -302,6 +332,7 @@ void yac_interpolation_execute_get(
+ 
+   if (!interp->is_target) return;
+ 
++  SET_FRAC_MASK_SAFEGUARDS(interp);
+   for (size_t i = 0; i < interp->interp_count; ++i)
+     yac_interp_operator_execute_get(
+       interp->interps[i], tgt_field, interp->frac_mask_fallback_value,
+@@ -313,6 +344,7 @@ void yac_interpolation_execute_get_async(
+ 
+   if (!interp->is_target) return;
+ 
++  SET_FRAC_MASK_SAFEGUARDS(interp);
+   for (size_t i = 0; i < interp->interp_count; ++i)
+     yac_interp_operator_execute_get_async(
+       interp->interps[i], tgt_field, interp->frac_mask_fallback_value,
+@@ -323,6 +355,7 @@ int yac_interpolation_execute_put_test(struct yac_interpolation * interp) {
+ 
+   int put_complete = 1;
+ 
++  SET_FRAC_MASK_SAFEGUARDS(interp);
+   for (size_t i = 0; (i < interp->interp_count) && put_complete; ++i)
+     put_complete &=
+       (yac_interp_operator_execute_put_test(
+@@ -335,6 +368,7 @@ int yac_interpolation_execute_get_test(struct yac_interpolation * interp) {
+ 
+   int get_complete = 1;
+ 
++  SET_FRAC_MASK_SAFEGUARDS(interp);
+   for (size_t i = 0; (i < interp->interp_count) && get_complete; ++i)
+     get_complete &=
+       (yac_interp_operator_execute_get_test(
+@@ -345,6 +379,7 @@ int yac_interpolation_execute_get_test(struct yac_interpolation * interp) {
+ 
+ void yac_interpolation_execute_wait(struct yac_interpolation * interp) {
+ 
++  SET_FRAC_MASK_SAFEGUARDS(interp);
+   for (size_t i = 0; i < interp->interp_count; ++i) {
+     yac_interp_operator_execute_wait(interp->interps[i]);
+   }
+diff --git a/externals/yac/src/core/interpolation/interpolation.h b/externals/yac/src/core/interpolation/interpolation.h
+index 29166abf1..3c38cc016 100644
+--- a/externals/yac/src/core/interpolation/interpolation.h
++++ b/externals/yac/src/core/interpolation/interpolation.h
+@@ -317,6 +317,15 @@ void yac_interpolation_execute_wait(struct yac_interpolation * interp);
+  *
+  * @param[in] interp Interpolation object to delete (NULL is safe).
+  */
++/**
++ * Sets the robust fractional masking options of an interpolation
++ * (see \ref frac_mask_desc). They only have an effect if the interpolation
++ * was built for dynamic fractional masking.
++ */
++void yac_interpolation_set_frac_mask_safeguards(
++  struct yac_interpolation * interp,
++  double frac_mask_rel_tol, int frac_mask_clip);
++
+ void yac_interpolation_delete(struct yac_interpolation * interp);
+ 
+ // YAC PUBLIC HEADER STOP
+diff --git a/externals/yac/src/core/interpolation/interpolation_gen_config.c b/externals/yac/src/core/interpolation/interpolation_gen_config.c
+index 43ec95c2f..6a0937ec1 100644
+--- a/externals/yac/src/core/interpolation/interpolation_gen_config.c
++++ b/externals/yac/src/core/interpolation/interpolation_gen_config.c
+@@ -48,6 +48,12 @@ struct yac_interpolation_gen_config {
+   /** Additive summand applied to interpolation results after scaling. */
+   double scaling_summand;
+ 
++  /** Robust fractional masking: relative guard (0: off). */
++  double frac_mask_rel_tol;
++
++  /** Robust fractional masking: clip to source range (0: off). */
++  int frac_mask_clip;
++
+   /**
+    * Optional name of the Yaxt exchanger to be used for distributed
+    * communication. Can be NULL to select the default exchanger.
+@@ -67,6 +73,8 @@ struct yac_interpolation_gen_config *
+   config->frac_mask_fallback_value = YAC_FRAC_MASK_NO_VALUE;
+   config->scaling_factor = 1.0;
+   config->scaling_summand = 0.0;
++  config->frac_mask_rel_tol = 0.0;
++  config->frac_mask_clip = 0;
+   config->yaxt_exchanger_name = NULL;
+ 
+   return config;
+@@ -178,6 +186,35 @@ void yac_interpolation_gen_config_set_scaling_factor(
+   config->scaling_factor = scaling_factor;
+ }
+ 
++void yac_interpolation_gen_config_set_frac_mask_safeguards(
++  struct yac_interpolation_gen_config * config,
++  double frac_mask_rel_tol, int frac_mask_clip) {
++
++  YAC_ASSERT(config != NULL, "config is NULL");
++  YAC_ASSERT_F(
++    frac_mask_rel_tol >= 0.0,
++    "%lf is not a valid frac_mask_rel_tol", frac_mask_rel_tol);
++
++  config->frac_mask_rel_tol = frac_mask_rel_tol;
++  config->frac_mask_clip = frac_mask_clip != 0;
++}
++
++double yac_interpolation_gen_config_get_frac_mask_rel_tol(
++  struct yac_interpolation_gen_config const * config) {
++
++  YAC_ASSERT(config != NULL, "config is NULL");
++
++  return config->frac_mask_rel_tol;
++}
++
++int yac_interpolation_gen_config_get_frac_mask_clip(
++  struct yac_interpolation_gen_config const * config) {
++
++  YAC_ASSERT(config != NULL, "config is NULL");
++
++  return config->frac_mask_clip;
++}
++
+ void yac_interpolation_gen_config_set_scaling_summand(
+   struct yac_interpolation_gen_config * config, double scaling_summand) {
+ 
+@@ -292,6 +329,14 @@ int yac_interpolation_gen_config_compare(
+         (a->scaling_summand < b->scaling_summand);
+   if (ret) return ret;
+ 
++  // Different robust fractional masking options
++  ret = (a->frac_mask_rel_tol > b->frac_mask_rel_tol) -
++        (a->frac_mask_rel_tol < b->frac_mask_rel_tol);
++  if (ret) return ret;
++  ret = (a->frac_mask_clip > b->frac_mask_clip) -
++        (a->frac_mask_clip < b->frac_mask_clip);
++  if (ret) return ret;
++
+   // Different yaxt exchanger
+   if (a->yaxt_exchanger_name != b->yaxt_exchanger_name) {
+ 
+@@ -329,6 +374,8 @@ size_t yac_interpolation_gen_config_get_pack_size(
+          pack_size_dble + // frac_mask_fallback_value
+          pack_size_dble + // scaling_factor
+          pack_size_dble + // scaling_summand
++         pack_size_dble + // frac_mask_rel_tol
++         pack_size_int +  // frac_mask_clip
+          yac_collection_selection_get_pack_size(
+            (cfg != NULL)?cfg->collection_selection:NULL, comm) +
+          yac_string_get_pack_size(
+@@ -358,6 +405,14 @@ void yac_interpolation_gen_config_pack(
+     MPI_Pack(
+       &cfg->scaling_summand, 1, MPI_DOUBLE, buffer, buffer_size,
+       position, comm), comm);
++  yac_mpi_call(
++    MPI_Pack(
++      &cfg->frac_mask_rel_tol, 1, MPI_DOUBLE, buffer, buffer_size,
++      position, comm), comm);
++  yac_mpi_call(
++    MPI_Pack(
++      &cfg->frac_mask_clip, 1, MPI_INT, buffer, buffer_size,
++      position, comm), comm);
+ 
+   yac_collection_selection_pack(
+     cfg->collection_selection, buffer, buffer_size, position, comm);
+@@ -390,6 +445,14 @@ struct yac_interpolation_gen_config * yac_interpolation_gen_config_unpack(
+     MPI_Unpack(
+       buffer, buffer_size, position,
+       &cfg->scaling_summand, 1, MPI_DOUBLE, comm), comm);
++  yac_mpi_call(
++    MPI_Unpack(
++      buffer, buffer_size, position,
++      &cfg->frac_mask_rel_tol, 1, MPI_DOUBLE, comm), comm);
++  yac_mpi_call(
++    MPI_Unpack(
++      buffer, buffer_size, position,
++      &cfg->frac_mask_clip, 1, MPI_INT, comm), comm);
+ 
+   cfg->collection_selection =
+     yac_collection_selection_unpack(buffer, buffer_size, position, comm);
+diff --git a/externals/yac/src/core/interpolation/interpolation_gen_config.h b/externals/yac/src/core/interpolation/interpolation_gen_config.h
+index 9498535c2..39231dcc3 100644
+--- a/externals/yac/src/core/interpolation/interpolation_gen_config.h
++++ b/externals/yac/src/core/interpolation/interpolation_gen_config.h
+@@ -140,6 +140,21 @@ void yac_interpolation_gen_config_set_scaling_factor(
+  * @param[in,out] config Pointer to a valid configuration structure.
+  * @param[in]     scaling_summand Scaling summand to apply.
+  */
++/**
++ * Sets the robust fractional masking options (see \ref frac_mask_desc).
++ *
++ * @param[in,out] config            Configuration object.
++ * @param[in]     frac_mask_rel_tol relative guard (0: off)
++ * @param[in]     frac_mask_clip    clip to source range (0: off)
++ */
++void yac_interpolation_gen_config_set_frac_mask_safeguards(
++  struct yac_interpolation_gen_config * config,
++  double frac_mask_rel_tol, int frac_mask_clip);
++double yac_interpolation_gen_config_get_frac_mask_rel_tol(
++  struct yac_interpolation_gen_config const * config);
++int yac_interpolation_gen_config_get_frac_mask_clip(
++  struct yac_interpolation_gen_config const * config);
++
+ void yac_interpolation_gen_config_set_scaling_summand(
+   struct yac_interpolation_gen_config * config,
+   double scaling_summand);
+diff --git a/externals/yac/src/core/interpolation/interpolation_utils.c b/externals/yac/src/core/interpolation/interpolation_utils.c
+index 76bd0d078..616c4e4e3 100644
+--- a/externals/yac/src/core/interpolation/interpolation_utils.c
++++ b/externals/yac/src/core/interpolation/interpolation_utils.c
+@@ -2,6 +2,8 @@
+ //
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
++#include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ #include <mpi.h>
+@@ -11,6 +13,85 @@
+ #include "interpolation/interpolation_utils.h"
+ #include "yac_mpi_internal.h"
+ 
++// Robust fractional masking (per-couple options, see
++// interpolation_utils.h). The options of the interpolation that is currently
++// executed are set by yac_frac_mask_robust_set_current (interpolation.c),
++// the verbosity is read once per process from the environment.
++static int frac_mask_robust_initialised = 0;
++static double frac_mask_robust_rel_tol_ = 0.0;
++static int frac_mask_robust_clip_ = 0;
++static int frac_mask_robust_verbose_ = 0;
++static int frac_mask_robust_announced = 0;
++
++static int frac_mask_robust_world_rank(void) {
++  int mpi_initialised = 0, mpi_finalised = 0, rank = 0;
++  MPI_Initialized(&mpi_initialised);
++  MPI_Finalized(&mpi_finalised);
++  if (mpi_initialised && !mpi_finalised)
++    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
++  return rank;
++}
++
++static void frac_mask_robust_init(void) {
++
++  if (frac_mask_robust_initialised) return;
++
++  char const * env = getenv("YAC_FRAC_MASK_VERBOSE");
++  if ((env != NULL) && (*env != '\0'))
++    frac_mask_robust_verbose_ = atoi(env) != 0;
++
++  frac_mask_robust_initialised = 1;
++}
++
++void yac_frac_mask_robust_set_current(double rel_tol, int clip) {
++  frac_mask_robust_init();
++  frac_mask_robust_rel_tol_ = (rel_tol > 0.0)?rel_tol:0.0;
++  frac_mask_robust_clip_ = clip != 0;
++  // announce the first use per process (once)
++  if (!frac_mask_robust_announced &&
++      ((frac_mask_robust_rel_tol_ > 0.0) || frac_mask_robust_clip_)) {
++    frac_mask_robust_announced = 1;
++    fprintf(stderr,
++            "YAC (local patch) robust fractional masking used on world "
++            "rank %d: frac_mask_rel_tol=%g frac_mask_clip=%d "
++            "(YAC_FRAC_MASK_VERBOSE=%d)\n",
++            frac_mask_robust_world_rank(), frac_mask_robust_rel_tol_,
++            frac_mask_robust_clip_, frac_mask_robust_verbose_);
++  }
++}
++
++int yac_frac_mask_robust_active(void) {
++  frac_mask_robust_init();
++  return (frac_mask_robust_rel_tol_ > 0.0) || frac_mask_robust_clip_;
++}
++
++double yac_frac_mask_robust_rel_tol(void) {
++  frac_mask_robust_init();
++  return frac_mask_robust_rel_tol_;
++}
++
++int yac_frac_mask_robust_clip(void) {
++  frac_mask_robust_init();
++  return frac_mask_robust_clip_;
++}
++
++int yac_frac_mask_robust_verbose(void) {
++  frac_mask_robust_init();
++  return frac_mask_robust_verbose_;
++}
++
++void yac_frac_mask_robust_report(
++  size_t num_partial, size_t num_guard, size_t num_clip, double max_abs_raw) {
++
++  if ((num_guard == 0) && (num_clip == 0)) return;
++  fprintf(stderr,
++          "YAC robust frac mask [world rank %d]: %zu partially masked "
++          "targets, %zu set to fallback (rel. guard), %zu clipped, "
++          "max |sum(w f F)/sum(w f)| = %g\n",
++          frac_mask_robust_world_rank(), num_partial, num_guard, num_clip,
++          max_abs_raw);
++}
++
+ static size_t xt_redist_get_buffer_size(
+   Xt_redist redist, MPI_Datatype(*xt_redist_get_MPI_Datatype)(Xt_redist, int)) {
+ 
+diff --git a/externals/yac/src/core/interpolation/interpolation_utils.h b/externals/yac/src/core/interpolation/interpolation_utils.h
+index ec11d6691..44ef9ac8e 100644
+--- a/externals/yac/src/core/interpolation/interpolation_utils.h
++++ b/externals/yac/src/core/interpolation/interpolation_utils.h
+@@ -15,6 +15,40 @@
+ #include "interpolation/interp_grid_internal.h"
+ #include "instrument_internal.h"
+ 
++/**
++ * \name Robust fractional masking (opt-in, local test patch)
++ *
++ * With fractional masking the target value is
++ * \f$F_t = (\sum_i w_i f_i F_i) / (\sum_i w_i f_i) \cdot \sum_i w_i\f$.
++ * For weights \f$w_i \geq 0\f$ the normalised value is a convex combination of
++ * the source values. For methods with signed weights (e.g. HCSBB, RBF)
++ * \f$f' = \sum_i w_i f_i\f$ can become arbitrarily small although the
++ * \f$f_i\f$ are not, which amplifies \f$F_t\f$ without bound.
++ *
++ * The following per-couple options (coupling configuration YAML keys,
++ * set via ::yac_interpolation_set_frac_mask_safeguards) enable additional
++ * safeguards. They only act on target points whose stencil contains at
++ * least one source point with \f$f_i < 1\f$ (and \f$w_i \neq 0\f$); all
++ * other target points are computed exactly as without them. If none is
++ * set, the original kernel is used unchanged.
++ *  - `frac_mask_rel_tol: <x>` (x > 0): use the fallback value if
++ *    \f$f' \leq x \cdot \sum_i |w_i f_i|\f$
++ *  - `frac_mask_clip: true`: clip the normalised value
++ *    \f$(\sum_i w_i f_i F_i) / f'\f$ to the range of the source values
++ *    \f$F_i\f$ with \f$f_i > 0\f$ and \f$w_i \neq 0\f$
++ *  - environment variable `YAC_FRAC_MASK_VERBOSE=1`: report, per process
++ *    and exchange, how many target points were modified
++ * @{
++ */
++void yac_frac_mask_robust_set_current(double rel_tol, int clip);
++int yac_frac_mask_robust_active(void);
++double yac_frac_mask_robust_rel_tol(void);
++int yac_frac_mask_robust_clip(void);
++int yac_frac_mask_robust_verbose(void);
++void yac_frac_mask_robust_report(
++  size_t num_partial, size_t num_guard, size_t num_clip, double max_abs_raw);
++/** @} */
++
+ /**
+  * \file interpolation_utils.h
+  *
+@@ -213,6 +247,118 @@
+     } \
+   }
+ 
++#ifdef _OPENMP
++#define YAC_FRAC_ROBUST_CRITICAL _Pragma("omp critical(yac_frac_mask_robust)")
++#else
++#define YAC_FRAC_ROBUST_CRITICAL
++#endif
++
++/**
++ * Weighted + fractional masking with the opt-in safeguards described in
++ * \ref yac_frac_mask_robust_active (relative guard and/or clipping).
++ *
++ * Identical to \ref COMPUTE_FIELD_STENCIL_FRAC_WGT for all target points
++ * whose stencil has \f$f_i = 1\f$ for all source points with
++ * \f$w_i \neq 0\f$.
++ */
++#define COMPUTE_FIELD_STENCIL_FRAC_WGT_ROBUST(TGT_POS, WEIGHT, SCALE) \
++  { \
++    double const rel_tol = yac_frac_mask_robust_rel_tol(); \
++    int const do_clip = yac_frac_mask_robust_clip(); \
++    int const verbose = yac_frac_mask_robust_verbose(); \
++    size_t num_partial = 0, num_guard = 0, num_clip = 0; \
++    double max_abs_raw = 0.0; \
++    for (size_t l = 0; l < collection_size; ++l) { \
++      double const * restrict * curr_local_field_data = \
++        src_fields?src_fields[l]:NULL; \
++      double const * restrict * curr_local_frac_mask_data = \
++        src_frac_masks?src_frac_masks[l]:NULL; \
++      double const * restrict curr_remote_field_data = \
++        remote_src_fields[l * num_src_fields]; \
++      double const * restrict curr_remote_frac_mask_data = \
++        remote_src_frac_masks[l * num_src_fields]; \
++      double * restrict curr_tgt_field = tgt_field[l]; \
++      YAC_OMP_PARALLEL \
++      { \
++        YAC_OMP_FOR \
++        for (size_t i = 0; i < tgt_count; ++i) { \
++          double result = 0.0; \
++          double frac_weight_sum = 0.0; \
++          double abs_frac_weight_sum = 0.0; \
++          double weight_sum = 0.0; \
++          double src_min = HUGE_VAL, src_max = -HUGE_VAL; \
++          int partial = 0; \
++          size_t const k_bound = prefix_num_src_per_tgt[i+1]; \
++          for (size_t k = prefix_num_src_per_tgt[i]; k < k_bound; ++k) { \
++            double const * restrict frac_mask_data; \
++            double const * restrict src_field_data; \
++            if (src_field_idx[k] == SIZE_MAX) { \
++              frac_mask_data = curr_remote_frac_mask_data; \
++              src_field_data = curr_remote_field_data; \
++            } else { \
++              frac_mask_data = \
++                curr_local_frac_mask_data[src_field_idx[k]]; \
++              src_field_data = curr_local_field_data[src_field_idx[k]]; \
++            } \
++            double const w = (WEIGHT); \
++            double const f = frac_mask_data[src_idx[k]]; \
++            result += src_field_data[src_idx[k]] * w; \
++            frac_weight_sum += f * w; \
++            abs_frac_weight_sum += fabs(f * w); \
++            weight_sum += w; \
++            if (w != 0.0) { \
++              if (f < 1.0) partial = 1; \
++              if (f > FRAC_MASK_TOL) { \
++                double const src_value = src_field_data[src_idx[k]] / f; \
++                if (src_value < src_min) src_min = src_value; \
++                if (src_value > src_max) src_max = src_value; \
++              } \
++            } \
++          } \
++          double tgt_value; \
++          int guarded = 0, clipped = 0; \
++          double raw = 0.0; \
++          if (!(fabs(frac_weight_sum) > FRAC_MASK_TOL)) { \
++            tgt_value = frac_mask_fallback_value; \
++          } else if (partial && (rel_tol > 0.0) && \
++                     !(frac_weight_sum > rel_tol * abs_frac_weight_sum)) { \
++            raw = result / frac_weight_sum; \
++            tgt_value = frac_mask_fallback_value; \
++            guarded = 1; \
++          } else { \
++            double value = result / frac_weight_sum; \
++            raw = value; \
++            if (partial && do_clip && (src_min <= src_max)) { \
++              double const tol = \
++                1e-9 * fmax(fabs(src_min), fabs(src_max)) + 1e-300; \
++              if (value < src_min) { \
++                clipped = (src_min - value) > tol; \
++                value = src_min; \
++              } else if (value > src_max) { \
++                clipped = (value - src_max) > tol; \
++                value = src_max; \
++              } \
++            } \
++            tgt_value = SCALE(value * weight_sum); \
++          } \
++          curr_tgt_field[(TGT_POS)] = tgt_value; \
++          if (verbose && partial) { \
++            YAC_FRAC_ROBUST_CRITICAL \
++            { \
++              ++num_partial; \
++              num_guard += (size_t)guarded; \
++              num_clip += (size_t)clipped; \
++              if (fabs(raw) > max_abs_raw) max_abs_raw = fabs(raw); \
++            } \
++          } \
++        } \
++      } \
++    } \
++    if (verbose) \
++      yac_frac_mask_robust_report( \
++        num_partial, num_guard, num_clip, max_abs_raw); \
++  }
++
+ /**
+  * Unweighted + fractional masking (implicit \f$w_i = 1\f$).
+  *
+@@ -417,10 +563,17 @@
+ #define COMPUTE_FIELD_STENCIL_FRAC(SCALE) \
+   { \
+     if (weights != NULL) { \
+-      if (tgt_pos != NULL) \
+-        COMPUTE_FIELD_STENCIL_FRAC_WGT(tgt_pos[i], weights[k], SCALE) \
+-      else \
+-        COMPUTE_FIELD_STENCIL_FRAC_WGT(i, weights[k], SCALE) \
++      if (yac_frac_mask_robust_active()) { \
++        if (tgt_pos != NULL) \
++          COMPUTE_FIELD_STENCIL_FRAC_WGT_ROBUST(tgt_pos[i], weights[k], SCALE) \
++        else \
++          COMPUTE_FIELD_STENCIL_FRAC_WGT_ROBUST(i, weights[k], SCALE) \
++      } else { \
++        if (tgt_pos != NULL) \
++          COMPUTE_FIELD_STENCIL_FRAC_WGT(tgt_pos[i], weights[k], SCALE) \
++        else \
++          COMPUTE_FIELD_STENCIL_FRAC_WGT(i, weights[k], SCALE) \
++      } \
+     } else { \
+       if (tgt_pos != NULL) \
+         COMPUTE_FIELD_STENCIL_FRAC_NOWGT(tgt_pos[i], SCALE) \
+@@ -676,6 +829,8 @@ static inline void compute_tgt_field_direct(
+ #undef COMPUTE_FIELD_STENCIL_FRAC
+ #undef COMPUTE_FIELD_STENCIL_NOFRAC
+ #undef COMPUTE_FIELD_STENCIL_FRAC_WGT
++#undef COMPUTE_FIELD_STENCIL_FRAC_WGT_ROBUST
++#undef YAC_FRAC_ROBUST_CRITICAL
+ #undef COMPUTE_FIELD_STENCIL_FRAC_NOWGT
+ #undef COMPUTE_FIELD_STENCIL_NOFRAC_
+ #undef COMPUTE_FIELD_DIRECT_NOFRAC
+diff --git a/externals/yac/src/mci/config_yaml.c b/externals/yac/src/mci/config_yaml.c
+index 6cd63ec14..c5620a4e6 100644
+--- a/externals/yac/src/mci/config_yaml.c
++++ b/externals/yac/src/mci/config_yaml.c
+@@ -88,6 +88,8 @@ struct field_couple_buffer {
+   } weight_file;
+   int mapping_on_source;
+   double scale_factor, scale_summand;
++  double frac_mask_rel_tol;
++  int frac_mask_clip;
+ 
+   struct field_couple_field_names {
+     char const * src, * tgt;
+@@ -139,6 +141,8 @@ enum yaml_couple_key_types {
+   YAXT_EXCHANGER_NAME,
+   COLLECTION_SELECTION,
+   USE_RAW_EXCHANGE,
++  FRAC_MASK_REL_TOL,
++  FRAC_MASK_CLIP,
+ };
+ 
+ enum yaml_debug_key_types {
+@@ -218,7 +222,9 @@ DEF_NAME_TYPE_PAIRS(
+   DEF_NAME_TYPE_PAIR(yaxt_exchanger,          YAXT_EXCHANGER_NAME),
+   DEF_NAME_TYPE_PAIR(yaxt_exchanger_name,     YAXT_EXCHANGER_NAME),
+   DEF_NAME_TYPE_PAIR(collection_selection,    COLLECTION_SELECTION),
+-  DEF_NAME_TYPE_PAIR(use_raw_exchange,        USE_RAW_EXCHANGE))
++  DEF_NAME_TYPE_PAIR(use_raw_exchange,        USE_RAW_EXCHANGE),
++  DEF_NAME_TYPE_PAIR(frac_mask_rel_tol,       FRAC_MASK_REL_TOL),
++  DEF_NAME_TYPE_PAIR(frac_mask_clip,          FRAC_MASK_CLIP))
+ 
+ DEF_NAME_TYPE_PAIRS(
+   yaml_debug_sync_loc_keys,
+@@ -1129,6 +1135,21 @@ static void yaml_parse_couple_map_pair(
+           bool_names, bool_names_size,
+           value_node, couple_key_name, yaml_filename);
+       break;
++    case (FRAC_MASK_REL_TOL):
++      field_buffer->frac_mask_rel_tol =
++        yaml_parse_double_value(
++          value_node, couple_key_name, yaml_filename);
++      YAML_ASSERT_F(
++        field_buffer->frac_mask_rel_tol >= 0.0,
++        "invalid frac_mask_rel_tol (%lf), has to be >= 0",
++        field_buffer->frac_mask_rel_tol);
++      break;
++    case (FRAC_MASK_CLIP):
++      field_buffer->frac_mask_clip =
++        yaml_parse_enum_value(
++          bool_names, bool_names_size,
++          value_node, couple_key_name, yaml_filename);
++      break;
+   }
+ }
+ 
+@@ -1160,6 +1181,8 @@ static void yaml_parse_couple(
+     .mapping_on_source = 1,
+     .scale_factor = 1.0,
+     .scale_summand = 0.0,
++    .frac_mask_rel_tol = -1.0, // unset
++    .frac_mask_clip = -1,      // unset
+     .src_mask_names = NULL,
+     .num_src_mask_names = 0,
+     .tgt_mask_name = NULL,
+@@ -1241,6 +1264,22 @@ static void yaml_parse_couple(
+         field_buffer.collection_selection,
+         field_buffer.use_raw_exchange);
+ 
++  // robust fractional masking options (only set if requested, so that
++  // couples without these keys behave exactly as before)
++  if ((field_buffer.frac_mask_rel_tol >= 0.0) || (field_buffer.frac_mask_clip >= 0))
++    for (size_t i = 0; i < field_buffer.num_field_names; ++i)
++      for (size_t k = 0; k < field_buffer.tgt.grid.count; ++k)
++        yac_couple_config_set_frac_mask_safeguards(
++          couple_config,
++          field_buffer.src.comp_name,
++          field_buffer.src.grid_name,
++          field_buffer.field_names[i].src,
++          field_buffer.tgt.comp_name,
++          field_buffer.tgt.grid.name[k],
++          field_buffer.field_names[i].tgt,
++          field_buffer.frac_mask_rel_tol,
++          field_buffer.frac_mask_clip);
++
+   // cleanup
+   yac_collection_selection_delete(field_buffer.collection_selection);
+   free((void*)field_buffer.tgt.grid.name);
+@@ -2359,6 +2398,23 @@ static void yac_yaml_append_couple_field_nodes(
+     yac_couple_config_get_scale_summand(
+       couple_config, couple_idx, field_couple_idx));
+ 
++  // add robust fractional masking options (only if set)
++  if (yac_couple_config_get_frac_mask_rel_tol(
++        couple_config, couple_idx, field_couple_idx) > 0.0)
++    yac_yaml_map_append_scalar_dble(
++      field_couple_node,
++      yac_name_type_pair_get_name(
++        yaml_couple_keys, yaml_couple_keys_size, FRAC_MASK_REL_TOL),
++      yac_couple_config_get_frac_mask_rel_tol(
++        couple_config, couple_idx, field_couple_idx));
++  if (yac_couple_config_get_frac_mask_clip(
++        couple_config, couple_idx, field_couple_idx))
++    yac_yaml_map_append_scalar(
++      field_couple_node,
++      yac_name_type_pair_get_name(
++        yaml_couple_keys, yaml_couple_keys_size, FRAC_MASK_CLIP),
++      yac_name_type_pair_get_name(bool_names, bool_names_size, 1));
++
+   // add interpolation
+   yac_yaml_map_append(
+     field_couple_node,
+diff --git a/externals/yac/src/mci/couple_config/couple_config.c b/externals/yac/src/mci/couple_config/couple_config.c
+index f9d6f7e63..c786f835d 100644
+--- a/externals/yac/src/mci/couple_config/couple_config.c
++++ b/externals/yac/src/mci/couple_config/couple_config.c
+@@ -810,6 +810,26 @@ double yac_couple_config_get_scale_factor(
+     couple, field_couple_idx);
+ }
+ 
++double yac_couple_config_get_frac_mask_rel_tol(
++  struct yac_couple_config const * couple_config,
++  size_t couple_idx, size_t field_couple_idx) {
++
++  CHECK_COUPLE_IDX();
++
++  return yac_couple_config_couple_get_frac_mask_rel_tol(
++    couple_config->couples + couple_idx, field_couple_idx);
++}
++
++int yac_couple_config_get_frac_mask_clip(
++  struct yac_couple_config const * couple_config,
++  size_t couple_idx, size_t field_couple_idx) {
++
++  CHECK_COUPLE_IDX();
++
++  return yac_couple_config_couple_get_frac_mask_clip(
++    couple_config->couples + couple_idx, field_couple_idx);
++}
++
+ double yac_couple_config_get_scale_summand(
+   struct yac_couple_config const * couple_config,
+   size_t couple_idx, size_t field_couple_idx) {
+@@ -1392,6 +1412,67 @@ void yac_couple_config_def_couple(
+     collection_selection, use_raw_exchange);
+ }
+ 
++void yac_couple_config_set_frac_mask_safeguards(
++  struct yac_couple_config * couple_config,
++  char const * src_comp_name, char const * src_grid_name,
++  char const * src_field_name,
++  char const * tgt_comp_name, char const * tgt_grid_name,
++  char const * tgt_field_name,
++  double frac_mask_rel_tol, int frac_mask_clip) {
++
++  size_t const src_comp_idx =
++    yac_couple_config_get_component_idx(couple_config, src_comp_name);
++  size_t const tgt_comp_idx =
++    yac_couple_config_get_component_idx(couple_config, tgt_comp_name);
++  size_t const src_field_idx =
++    yac_couple_config_get_field_idx(
++      couple_config, src_comp_idx,
++      yac_couple_config_get_grid_idx(couple_config, src_grid_name),
++      src_field_name);
++  size_t const tgt_field_idx =
++    yac_couple_config_get_field_idx(
++      couple_config, tgt_comp_idx,
++      yac_couple_config_get_grid_idx(couple_config, tgt_grid_name),
++      tgt_field_name);
++
++  struct yac_couple_config_couple couple_mask;
++  yac_couple_config_couple_init(&couple_mask, src_comp_idx, tgt_comp_idx);
++  struct yac_couple_config_couple * couple =
++    yac_couple_config_couple_find(
++      couple_config->num_couples, couple_config->couples, &couple_mask);
++  YAC_ASSERT(couple != NULL, "couple not found");
++
++  struct yac_couple_config_field_couple field_couple_mask;
++  field_couple_mask.source.component_idx = src_comp_idx;
++  field_couple_mask.source.field_idx = src_field_idx;
++  field_couple_mask.target.component_idx = tgt_comp_idx;
++  field_couple_mask.target.field_idx = tgt_field_idx;
++  struct yac_couple_config_field_couple * field_couple =
++    yac_couple_config_field_couple_find(
++      couple->num_field_couples, couple->field_couples,
++      &field_couple_mask);
++  YAC_ASSERT(field_couple != NULL, "field couple not found");
++
++  // values < 0 leave the respective option unchanged; an option that is
++  // already set may only be redefined with the same value
++  if (frac_mask_rel_tol >= 0.0) {
++    YAC_ASSERT_F(
++      (field_couple->frac_mask_rel_tol < 0.0) ||
++      (field_couple->frac_mask_rel_tol == frac_mask_rel_tol),
++      "inconsistent redefinition of frac_mask_rel_tol (%lf != %lf)",
++      field_couple->frac_mask_rel_tol, frac_mask_rel_tol);
++    field_couple->frac_mask_rel_tol = frac_mask_rel_tol;
++  }
++  if (frac_mask_clip >= 0) {
++    YAC_ASSERT_F(
++      (field_couple->frac_mask_clip < 0) ||
++      (field_couple->frac_mask_clip == (frac_mask_clip != 0)),
++      "inconsistent redefinition of frac_mask_clip (%d != %d)",
++      field_couple->frac_mask_clip, frac_mask_clip != 0);
++    field_couple->frac_mask_clip = frac_mask_clip != 0;
++  }
++}
++
+ static void couple_config_sync_datetime(
+   char const * type_datetime, struct _datetime ** datetime, MPI_Comm comm) {
+ 
+@@ -1677,6 +1758,12 @@ struct yac_interpolation_gen_config *
+   yac_interpolation_gen_config_set_yaxt_exchanger_name(
+     interp_gen_config, yaxt_exchanger_name);
+ 
++  // set robust fractional masking options
++  yac_interpolation_gen_config_set_frac_mask_safeguards(
++    interp_gen_config,
++    yac_couple_config_couple_get_frac_mask_rel_tol(couple, field_couple_idx),
++    yac_couple_config_couple_get_frac_mask_clip(couple, field_couple_idx));
++
+   // get source and target field collection size
+   size_t src_collection_size =
+     yac_couple_config_component_get_field_collection_size_by_idx(
+diff --git a/externals/yac/src/mci/couple_config/couple_config.h b/externals/yac/src/mci/couple_config/couple_config.h
+index f93f7c1d8..3b525f0f8 100644
+--- a/externals/yac/src/mci/couple_config/couple_config.h
++++ b/externals/yac/src/mci/couple_config/couple_config.h
+@@ -210,6 +210,24 @@ double yac_couple_config_get_scale_factor(
+ double yac_couple_config_get_scale_summand(
+   struct yac_couple_config const * couple_config,
+   size_t couple_idx, size_t field_couple_idx);
++double yac_couple_config_get_frac_mask_rel_tol(
++  struct yac_couple_config const * couple_config,
++  size_t couple_idx, size_t field_couple_idx);
++int yac_couple_config_get_frac_mask_clip(
++  struct yac_couple_config const * couple_config,
++  size_t couple_idx, size_t field_couple_idx);
++/**
++ * Sets the robust fractional masking options of an already defined field
++ * couple (see \ref frac_mask_desc). Values < 0 leave the respective option
++ * unchanged; options that are not set anywhere are off.
++ */
++void yac_couple_config_set_frac_mask_safeguards(
++  struct yac_couple_config * couple_config,
++  char const * src_comp_name, char const * src_grid_name,
++  char const * src_field_name,
++  char const * tgt_comp_name, char const * tgt_grid_name,
++  char const * tgt_field_name,
++  double frac_mask_rel_tol, int frac_mask_clip);
+ void yac_couple_config_get_src_mask_names(
+   struct yac_couple_config const * couple_config,
+   size_t couple_idx, size_t field_couple_idx,
+diff --git a/externals/yac/src/mci/couple_config/couple_config_couple.c b/externals/yac/src/mci/couple_config/couple_config_couple.c
+index e47cedbf3..e549bbd86 100644
+--- a/externals/yac/src/mci/couple_config/couple_config_couple.c
++++ b/externals/yac/src/mci/couple_config/couple_config_couple.c
+@@ -497,6 +497,25 @@ enum yac_weight_file_on_existing
+   return field_couple->weight_file_on_existing;
+ }
+ 
++double yac_couple_config_couple_get_frac_mask_rel_tol(
++  struct yac_couple_config_couple const * couple,
++  size_t field_couple_idx) {
++
++  CHECK_FIELD_COUPLE_IDX();
++
++  double rel_tol = couple->field_couples[field_couple_idx].frac_mask_rel_tol;
++  return (rel_tol > 0.0)?rel_tol:0.0; // unset (< 0) -> off
++}
++
++int yac_couple_config_couple_get_frac_mask_clip(
++  struct yac_couple_config_couple const * couple,
++  size_t field_couple_idx) {
++
++  CHECK_FIELD_COUPLE_IDX();
++
++  return couple->field_couples[field_couple_idx].frac_mask_clip > 0; // unset -> off
++}
++
+ double yac_couple_config_couple_get_scale_factor(
+   struct yac_couple_config_couple const * couple,
+   size_t field_couple_idx) {
+diff --git a/externals/yac/src/mci/couple_config/couple_config_couple.h b/externals/yac/src/mci/couple_config/couple_config_couple.h
+index ae5fecb25..19ba501ac 100644
+--- a/externals/yac/src/mci/couple_config/couple_config_couple.h
++++ b/externals/yac/src/mci/couple_config/couple_config_couple.h
+@@ -343,6 +343,16 @@ double yac_couple_config_couple_get_scale_summand(
+   struct yac_couple_config_couple const * couple,
+   size_t field_couple_idx);
+ 
++/** Relative guard for robust fractional masking (0: off). */
++double yac_couple_config_couple_get_frac_mask_rel_tol(
++  struct yac_couple_config_couple const * couple,
++  size_t field_couple_idx);
++
++/** Clipping flag for robust fractional masking (0: off). */
++int yac_couple_config_couple_get_frac_mask_clip(
++  struct yac_couple_config_couple const * couple,
++  size_t field_couple_idx);
++
+ /**
+  * Get source mask names for a field couple of this couple.
+  *
+diff --git a/externals/yac/src/mci/couple_config/couple_config_field_couple.c b/externals/yac/src/mci/couple_config/couple_config_field_couple.c
+index 32e10e527..9d029532c 100644
+--- a/externals/yac/src/mci/couple_config/couple_config_field_couple.c
++++ b/externals/yac/src/mci/couple_config/couple_config_field_couple.c
+@@ -25,9 +25,9 @@ static size_t yac_couple_config_get_field_couple_pack_size(
+     (struct yac_couple_config_field_couple *)field_couple_;
+ 
+   int ints_pack_size;
+-  yac_mpi_call(MPI_Pack_size(12, MPI_INT, comm, &ints_pack_size), comm);
++  yac_mpi_call(MPI_Pack_size(13, MPI_INT, comm, &ints_pack_size), comm);
+   int doubles_pack_size;
+-  yac_mpi_call(MPI_Pack_size(2, MPI_DOUBLE, comm, &doubles_pack_size), comm);
++  yac_mpi_call(MPI_Pack_size(3, MPI_DOUBLE, comm, &doubles_pack_size), comm);
+   int src_mask_names_pack_size = 0;
+   if (field_couple->num_src_mask_names > 0)
+     for (size_t i = 0; i < field_couple->num_src_mask_names; ++i)
+@@ -49,6 +49,7 @@ static size_t yac_couple_config_get_field_couple_pack_size(
+                              // weight_file_on_existing
+                              // num_src_mask_names
+                              // use_raw_exchange
++                             // frac_mask_clip
+     yac_interp_stack_config_get_pack_size(
+       field_couple->interp_stack, comm) +
+     yac_string_get_pack_size(
+@@ -59,6 +60,7 @@ static size_t yac_couple_config_get_field_couple_pack_size(
+       field_couple->weight_file_name, comm, 1) +
+     doubles_pack_size + // scale_factor
+                         // scale_summand
++                        // frac_mask_rel_tol
+     src_mask_names_pack_size +
+     yac_string_get_pack_size(
+       "yac_couple_config_get_field_couple_pack_size",
+@@ -117,7 +119,8 @@ static void yac_couple_config_pack_field_couple(
+     field_couple->enforce_write_weight_file,
+     (int)(field_couple->weight_file_on_existing),
+     field_couple->num_src_mask_names,
+-    field_couple->use_raw_exchange};
++    field_couple->use_raw_exchange,
++    field_couple->frac_mask_clip};
+   enum {NUM_INTS = sizeof(ints) / sizeof(ints[0])};
+ 
+   yac_mpi_call(
+@@ -132,12 +135,13 @@ static void yac_couple_config_pack_field_couple(
+     "yac_couple_config_pack_field_couple",
+     field_couple->weight_file_name, buffer, buffer_size, position, comm, 1);
+ 
+-  double doubles[2] = {
++  double doubles[3] = {
+     field_couple->scale_factor,
+-    field_couple->scale_summand};
++    field_couple->scale_summand,
++    field_couple->frac_mask_rel_tol};
+ 
+   yac_mpi_call(
+-    MPI_Pack(doubles, 2, MPI_DOUBLE, buffer, buffer_size, position, comm),
++    MPI_Pack(doubles, 3, MPI_DOUBLE, buffer, buffer_size, position, comm),
+     comm);
+ 
+   yac_interp_stack_config_pack(
+@@ -195,10 +199,10 @@ static void yac_couple_config_unpack_field_couple(
+   struct yac_couple_config_field_couple * field_couple =
+     (struct yac_couple_config_field_couple *)field_couple_;
+ 
+-  int ints[12];
++  int ints[13];
+   yac_mpi_call(
+     MPI_Unpack(
+-      buffer, buffer_size, position, ints, 12, MPI_INT, comm), comm);
++      buffer, buffer_size, position, ints, 13, MPI_INT, comm), comm);
+ 
+   YAC_ASSERT(ints[0] >= 0, "invalid source.component_idx")
+   YAC_ASSERT(ints[1] >= 0, "invalid source.field_idx")
+@@ -225,19 +229,21 @@ static void yac_couple_config_unpack_field_couple(
+     (enum yac_weight_file_on_existing)ints[9];
+   field_couple->num_src_mask_names = (size_t)(ints[10]);
+   field_couple->use_raw_exchange = (size_t)(ints[11]);
++  field_couple->frac_mask_clip = ints[12];
+ 
+   field_couple->coupling_period =
+     yac_string_unpack(buffer, buffer_size, position, comm);
+   field_couple->weight_file_name =
+     yac_string_unpack(buffer, buffer_size, position, comm);
+ 
+-  double doubles[2];
++  double doubles[3];
+   yac_mpi_call(
+     MPI_Unpack(
+-      buffer, buffer_size, position, doubles, 2, MPI_DOUBLE, comm), comm);
++      buffer, buffer_size, position, doubles, 3, MPI_DOUBLE, comm), comm);
+ 
+   field_couple->scale_factor = doubles[0];
+   field_couple->scale_summand = doubles[1];
++  field_couple->frac_mask_rel_tol = doubles[2];
+ 
+   field_couple->interp_stack =
+     yac_interp_stack_config_unpack(buffer, buffer_size, position, comm);
+@@ -340,6 +346,23 @@ void yac_couple_config_field_couple_merge(
+     a->scale_summand == b->scale_summand,
+     "inconsistent scale summand (%lf != %lf)",
+     a->scale_summand, b->scale_summand)
++  // robust fractional masking options may be unset (< 0) in one of the
++  // definitions (e.g. a couple that was received during a synchronisation
++  // and is then redefined from a configuration file, before the options
++  // are applied to it) -> only set values have to be consistent
++  if (a->frac_mask_rel_tol < 0.0) a->frac_mask_rel_tol = b->frac_mask_rel_tol;
++  else
++    YAC_ASSERT_F(
++      (b->frac_mask_rel_tol < 0.0) ||
++      (a->frac_mask_rel_tol == b->frac_mask_rel_tol),
++      "inconsistent frac_mask_rel_tol (%lf != %lf)",
++      a->frac_mask_rel_tol, b->frac_mask_rel_tol)
++  if (a->frac_mask_clip < 0) a->frac_mask_clip = b->frac_mask_clip;
++  else
++    YAC_ASSERT_F(
++      (b->frac_mask_clip < 0) || (a->frac_mask_clip == b->frac_mask_clip),
++      "inconsistent frac_mask_clip (%d != %d)",
++      a->frac_mask_clip, b->frac_mask_clip)
+   YAC_ASSERT_F(
+     a->num_src_mask_names == b->num_src_mask_names,
+     "inconsistent number of source mask names (%zu != %zu)",
+@@ -455,6 +478,9 @@ void yac_couple_config_field_couple_init(
+     weight_file_name?xstrdup(weight_file_name):NULL;
+   field_couple->scale_factor = scale_factor;
+   field_couple->scale_summand = scale_summand;
++  // unset (< 0); a merge with a definition that sets them takes those values
++  field_couple->frac_mask_rel_tol = -1.0;
++  field_couple->frac_mask_clip = -1;
+   field_couple->enforce_write_weight_file = weight_file_name != NULL;
+   field_couple->weight_file_on_existing =
+     (enum yac_weight_file_on_existing)weight_file_on_existing;
+diff --git a/externals/yac/src/mci/couple_config/couple_config_field_couple.h b/externals/yac/src/mci/couple_config/couple_config_field_couple.h
+index bec088a00..f27eac762 100644
+--- a/externals/yac/src/mci/couple_config/couple_config_field_couple.h
++++ b/externals/yac/src/mci/couple_config/couple_config_field_couple.h
+@@ -34,6 +34,8 @@ struct yac_couple_config_field_couple {
+   char const * weight_file_name;
+   enum yac_weight_file_on_existing weight_file_on_existing;
+   double scale_factor, scale_summand;
++  double frac_mask_rel_tol; // robust fractional masking (<0: unset, 0: off)
++  int frac_mask_clip;       // robust fractional masking (<0: unset, 0: off)
+   char ** src_mask_names;
+   size_t num_src_mask_names;
+   char * tgt_mask_name;

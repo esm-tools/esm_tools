@@ -13,7 +13,8 @@ computer:
                # relative to ${icon.destination}/build (see comp_command in icon.yaml)
                ICON_CONFIGURE_COMMAND: "../config/dkrz/levante.intel"
                FESOM_PATCH_DIR: "${general.esm_configs_dir}/components/fesom/patches"
-               ICON_PATCHES: "${general.icon_patches}"
+               # quoted: may hold several space-separated patch files
+               ICON_PATCHES: "\"${general.icon_patches}\""
             
             # overwrite the standalone jsbach land input as it 
             # depends on the ocean grid in case of ICON-FESOM
@@ -33,7 +34,8 @@ computer:
                LIBFYAMLROOT: "/gxfs_home/geomar/smomw235/sw/libfyaml-0.9.6/" 
                ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/${general.nesh_icon_configure}"
                FESOM_PATCH_DIR: "${general.esm_configs_dir}/components/fesom/patches"
-               ICON_PATCHES: "${general.icon_patches}"
+               # quoted: may hold several space-separated patch files
+               ICON_PATCHES: "\"${general.icon_patches}\""
                #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intel"
                #ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/nesh.intelmpi"
             
@@ -69,9 +71,11 @@ general:
             couplings:
             - fesom-2.8-main-yac+icon-2026.10-public
             nesh_icon_configure: nesh.intelspack-2026
-            # FESOM is a separate YAC executable: skip ICON 2026.10's ICON-O restart
-            # handshake and step-0 atmo-ocean exchange (keeps the 2025.10 coupling sequence)
-            icon_patches: "${general.esm_configs_dir}/components/icon/patches/2026.10-public/0001-external-ocean-no-initial-coupling.patch"
+            # 0001: FESOM is a separate YAC executable: skip ICON 2026.10's ICON-O restart
+            #       handshake and step-0 atmo-ocean exchange (keeps the 2025.10 coupling sequence)
+            # 0002: backport of ICON MR 1135 (coupling_mode_nml:frac_mask_stress), set to .FALSE. in the
+            #       2026.10-public NAMELIST_atm files: hcsbb wind stress without YAC fractional masks
+            icon_patches: "${general.esm_configs_dir}/components/icon/patches/2026.10-public/0001-external-ocean-no-initial-coupling.patch ${general.esm_configs_dir}/components/icon/patches/2026.10-public/0002-frac-mask-stress-switch-mr1135.patch"
 
     prepcompute_recipe:
         - "compile_model"

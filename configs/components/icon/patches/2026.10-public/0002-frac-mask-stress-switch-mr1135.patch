@@ -1,0 +1,177 @@
+icon-fesom v3.0: backport of ICON MR icon/icon!1135 (squash commit dbaafef57a25b502fefa2d51321faf5c6d51ed80,
+merged into ICON main 2026-11-18, after icon-2026.10-public): "Coupling to ocean: namelist switch for fractional
+masks on the wind stress".
+
+Adds coupling_mode_nml:frac_mask_stress (default .TRUE. = unchanged 2026.10 behaviour). With .FALSE. the NWP->ocean
+u/v-stress bundles are put without YAC fractional masks (heat flux and sea ice keep theirs). Needed with
+bernstein_bezier (hcsbb) stress interpolation: normalising by sum(w*f) with hcsbb's signed weights amplifies the
+stress near coasts/ice edges (IF-test05: up to 1e4 N/m2, FESOM blow-up). Replaces our earlier hard-coded
+0002-no-frac-mask-on-wind-stress.patch (same code, IF-test07). Upstream RELEASE_NOTES.md hunk dropped (does not
+apply to the release tree). Remove this patch when moving to an ICON release that contains MR 1135.
+
+diff --git a/doc/www/documentation/buildrun/buildrun_namelist_overview.md b/doc/www/documentation/buildrun/buildrun_namelist_overview.md
+--- a/doc/www/documentation/buildrun/buildrun_namelist_overview.md
++++ b/doc/www/documentation/buildrun/buildrun_namelist_overview.md
+@@ -2187,6 +2187,15 @@ cloud_two_nml
+   -
+   - enables the output coupling - All suitable variables in the varlist are defined in the coupler for coupling with external output components.
+   -
++
++* - (coupling_mode_nml-frac_mask_stress)=
++    **frac_mask_stress**
++  - L
++  - .TRUE.
++  -
++  - .TRUE.: Send wind-stress bundles to the ocean with fractional (open-water/sea-ice) masks.
++    Set to .FALSE. when the stresses are interpolated with Bernstein-Bezier (hcsbb).
++  - For NWP atmosphere coupled to ocean
+ ```
+ 
+ 
+diff --git a/src/configure_model/mo_coupling_config.f90 b/src/configure_model/mo_coupling_config.f90
+--- a/src/configure_model/mo_coupling_config.f90
++++ b/src/configure_model/mo_coupling_config.f90
+@@ -20,6 +20,8 @@ MODULE mo_coupling_config
+   LOGICAL :: config_coupled_to_output    = .FALSE.
+   LOGICAL :: config_coupled_to_aero      = .FALSE.
+   LOGICAL :: config_coupled_to_o3        = .FALSE.
++  !> NWP atmosphere -> ocean: use fractional masks for the u/v wind-stress bundles
++  LOGICAL :: config_frac_mask_stress     = .TRUE.
+ 
+ 
+   ! variables
+@@ -32,6 +34,7 @@ MODULE mo_coupling_config
+   PUBLIC :: config_coupled_to_output
+   PUBLIC :: config_coupled_to_aero
+   PUBLIC :: config_coupled_to_o3
++  PUBLIC :: config_frac_mask_stress
+ 
+   ! functions
+   PUBLIC :: is_coupled_run
+diff --git a/src/coupling/mo_atmo_ocean_coupling.f90 b/src/coupling/mo_atmo_ocean_coupling.f90
+--- a/src/coupling/mo_atmo_ocean_coupling.f90
++++ b/src/coupling/mo_atmo_ocean_coupling.f90
+@@ -21,6 +21,7 @@ MODULE mo_atmo_ocean_coupling
+   USE mo_impl_constants,  ONLY: inwp, iaes, SUCCESS
+   USE mo_mpi,             ONLY: p_comm_work, p_lor
+   USE mo_run_config,      ONLY: iforcing
++  USE mo_coupling_config, ONLY: config_frac_mask_stress
+   USE mo_util_dbg_prnt,   ONLY: dbg_print
+   USE mo_exception,       ONLY: finish
+   USE mo_coupling_utils,  ONLY: cpl_def_cell_field_mask, cpl_enable_frac_mask
+@@ -130,8 +131,12 @@ CONTAINS
+ #endif
+ 
+     IF (iforcing == inwp) THEN
+-      CALL cpl_enable_frac_mask(out_field_ids%umfl)
+-      CALL cpl_enable_frac_mask(out_field_ids%vmfl)
++      ! Fractional masks for the wind-stress bundles should be switched off when doing
++      ! interpolation with Bernstein-Bezier (hcsbb in coupling.yaml).
++      IF (config_frac_mask_stress) THEN
++        CALL cpl_enable_frac_mask(out_field_ids%umfl)
++        CALL cpl_enable_frac_mask(out_field_ids%vmfl)
++      END IF
+       CALL cpl_enable_frac_mask(out_field_ids%heatflx)
+       CALL cpl_enable_frac_mask(out_field_ids%seaice_atm)
+     END IF
+diff --git a/src/coupling/mo_nwp_ocean_coupling.f90 b/src/coupling/mo_nwp_ocean_coupling.f90
+--- a/src/coupling/mo_nwp_ocean_coupling.f90
++++ b/src/coupling/mo_nwp_ocean_coupling.f90
+@@ -50,6 +50,7 @@ MODULE mo_nwp_ocean_coupling
+                                   & cpl_get_field_datetime
+   USE mtime                  ,ONLY: datetime, OPERATOR(<)
+   USE mo_run_config          ,ONLY: msg_level
++  USE mo_coupling_config     ,ONLY: config_frac_mask_stress
+   USE mo_time_config         ,ONLY: time_config
+ 
+ 
+@@ -444,10 +445,17 @@ CONTAINS
+       !    - zonal wind stress component over ice and water
+       !------------------------------------------------
+ 
+-      CALL cpl_put_field( &
+-        routine, out_field_ids%umfl, 'u-stress', p_patch%n_patch_cells, &
+-        field_1=tx%umfl_s_w, frac_mask_1=tx%frac_w, &
+-        field_2=tx%umfl_s_i, frac_mask_2=tx%frac_i)
++      ! fractional masks only if enabled, see frac_mask_stress in mo_atmo_ocean_coupling
++      IF (config_frac_mask_stress) THEN
++        CALL cpl_put_field( &
++          routine, out_field_ids%umfl, 'u-stress', p_patch%n_patch_cells, &
++          field_1=tx%umfl_s_w, frac_mask_1=tx%frac_w, &
++          field_2=tx%umfl_s_i, frac_mask_2=tx%frac_i)
++      ELSE
++        CALL cpl_put_field( &
++          routine, out_field_ids%umfl, 'u-stress', p_patch%n_patch_cells, &
++          field_1=tx%umfl_s_w, field_2=tx%umfl_s_i)
++      END IF
+ 
+       !------------------------------------------------
+       !  Send meridional wind stress bundle
+@@ -455,10 +463,16 @@ CONTAINS
+       !    - meridional wind stress component over ice and water
+       !------------------------------------------------
+ 
+-      CALL cpl_put_field( &
+-        routine, out_field_ids%vmfl, 'v-stress', p_patch%n_patch_cells, &
+-        field_1=tx%vmfl_s_w, frac_mask_1=tx%frac_w, &
+-        field_2=tx%vmfl_s_i, frac_mask_2=tx%frac_i)
++      IF (config_frac_mask_stress) THEN
++        CALL cpl_put_field( &
++          routine, out_field_ids%vmfl, 'v-stress', p_patch%n_patch_cells, &
++          field_1=tx%vmfl_s_w, frac_mask_1=tx%frac_w, &
++          field_2=tx%vmfl_s_i, frac_mask_2=tx%frac_i)
++      ELSE
++        CALL cpl_put_field( &
++          routine, out_field_ids%vmfl, 'v-stress', p_patch%n_patch_cells, &
++          field_1=tx%vmfl_s_w, field_2=tx%vmfl_s_i)
++      END IF
+ 
+       !------------------------------------------------
+       !  Send surface fresh water flux bundle
+diff --git a/src/namelists/mo_coupling_nml.f90 b/src/namelists/mo_coupling_nml.f90
+--- a/src/namelists/mo_coupling_nml.f90
++++ b/src/namelists/mo_coupling_nml.f90
+@@ -21,7 +21,7 @@ MODULE mo_coupling_nml
+     &                           config_coupled_to_hydrodisc, config_coupled_to_atmo, &
+     &                           config_coupled_to_output, config_coupled_to_aero,    &
+     &                           config_coupled_to_o3, config_coupled_to_era5,        &
+-    &                           config_coupled_to_cleo
++    &                           config_coupled_to_cleo, config_frac_mask_stress
+   USE mo_coupling_utils,  ONLY: cpl_config_file_exists
+   USE mo_master_control,  ONLY: get_my_process_type, get_my_process_name,           &
+     &                           atmo_process, ocean_process, ps_radiation_process,  &
+@@ -60,6 +60,8 @@ CONTAINS
+                coupled_to_o3, can_couple_to_o3, &
+                coupled_to_cleo, can_couple_to_cleo
+ 
++    LOGICAL :: frac_mask_stress  ! NWP->ocean: fractional masks for the u/v wind-stress bundles
++
+     LOGICAL :: coupled_mode
+     INTEGER :: istat
+ 
+@@ -70,7 +72,8 @@ CONTAINS
+ 
+     NAMELIST /coupling_mode_nml/ coupled_to_ocean, coupled_to_waves, &
+          coupled_to_atmo, coupled_to_hydrodisc, coupled_to_output, &
+-         coupled_to_aero, coupled_to_o3, coupled_to_era5, coupled_to_cleo
++         coupled_to_aero, coupled_to_o3, coupled_to_era5, coupled_to_cleo, &
++         frac_mask_stress
+ 
+     !--------------------------------------------------------------------
+     ! 1. Set default values
+@@ -85,6 +88,7 @@ CONTAINS
+     coupled_to_o3           = .FALSE.
+     coupled_to_era5         = .FALSE.
+     coupled_to_cleo         = .FALSE.
++    frac_mask_stress        = .TRUE.
+ 
+     can_couple_to_ocean        = .FALSE.
+     can_couple_to_waves        = .FALSE.
+@@ -122,6 +126,7 @@ CONTAINS
+     config_coupled_to_o3           = coupled_to_o3
+     config_coupled_to_era5         = coupled_to_era5
+     config_coupled_to_cleo         = coupled_to_cleo
++    config_frac_mask_stress        = frac_mask_stress
+ 
+     coupled_mode = ANY((/coupled_to_ocean,     &
+                          coupled_to_waves,     &

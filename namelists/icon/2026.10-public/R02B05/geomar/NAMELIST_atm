@@ -3,6 +3,9 @@
  coupled_to_ocean            = .TRUE.
  !TODO: this is not documented but used in ICON-XPP
  !coupled_to_hydrodisc    = .TRUE.
+ ! wind stress to FESOM without YAC fractional masks (needed with hcsbb stress interpolation;
+ ! key from ICON MR 1135, backported by components/icon/patches/2026.10-public/0002-*.patch)
+ frac_mask_stress            = .FALSE.
 /
 !
 &parallel_nml

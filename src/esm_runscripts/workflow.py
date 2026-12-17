@@ -239,6 +239,16 @@ def complete_clusters(config):
             clusterconf = merge_single_entry_if_possible(
                 "run_after", subjobconf, clusterconf
             )
+            # batch header of this cluster (see batch_system.get_batch_header):
+            # exclusive: false drops --exclusive; additional_flags replace the
+            # machine's computer.additional_flags (e.g. for a partition with a small
+            # per-user CPU limit)
+            clusterconf = merge_single_entry_if_possible(
+                "exclusive", subjobconf, clusterconf
+            )
+            clusterconf = merge_single_entry_if_possible(
+                "additional_flags", subjobconf, clusterconf
+            )
             clusterconf = merge_single_entry_if_possible(
                 "run_before", subjobconf, clusterconf
             )

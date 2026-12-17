@@ -102,10 +102,18 @@ class batch_system:
         else:
             tasks_nodes_flag = "tasks_flag"
 
+        # settings of a subjob cluster (workflow.complete_clusters): run_on_queue,
+        # exclusive, additional_flags; the compute cluster always uses the defaults
+        clusterconf = (
+            config["general"].get("workflow", {}).get("subjob_clusters", {}).get(cluster, {})
+            if cluster != "compute" else {}
+        )
         if cluster == "compute":
             partition = config["computer"]["partitions"]["compute"]["name"]
         else:
-            partition = config["computer"]["partitions"]["pp"]["name"]
+            # a subjob cluster can choose its partition with run_on_queue (e.g. a
+            # partition that mounts an archive file system); default: pp partition
+            partition = clusterconf.get("run_on_queue") or config["computer"]["partitions"]["pp"]["name"]
 
         replacement_tags = [
             ("@tasks@", tasks),
@@ -130,7 +138,12 @@ class batch_system:
         ]
         # ??? Do we need the exclusive flag?
         if config["general"]["jobtype"] in ["prepcompute", "tidy"]:
-            conditional_flags.append("exclusive_flag")
+            if clusterconf.get("exclusive", True):
+                conditional_flags.append("exclusive_flag")
+        # a subjob cluster may bring its own additional_flags (replacing the machine's)
+        this_batch_system = dict(this_batch_system)
+        if "additional_flags" in clusterconf:
+            this_batch_system["additional_flags"] = clusterconf["additional_flags"] or ""
         for flag in conditional_flags:
             if flag in this_batch_system:
                 values_in_flag = []

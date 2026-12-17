@@ -132,7 +132,10 @@ icon:
    # interp_to_pressure_levels.py for the monthly, then for the daily files)
    interp_to_plev: False
    # what happens to the model-level files once their pressure-level file
-   # passed the check: move (to outdata/icon/3d_ml) | remove | keep
+   # passed the check: move (to outdata/icon/3d_ml) | ceph (rsync to
+   # $CEPH/ICON-FESOM/<expid>/outdata/icon/3d_ml, source deleted only on success;
+   # needs interp_to_plev_queue = a partition that mounts CEPH, on nesh: data, see below) |
+   # rsync (to --ml-dir <dir> in interp_to_plev_args) | remove | keep
    # daily (atm_3d_ml_daily -> atm_3d_pl_daily)
    interp_to_plev_ml_files: move
    interp_to_plev_pattern: "${general.expid}_atm_3d_ml_daily_*T000000Z.nc"
@@ -141,8 +144,16 @@ icon:
    # An empty pattern ("") skips the monthly step.
    interp_to_plev_monthly_ml_files: move
    interp_to_plev_monthly_pattern: "${general.expid}_atm_3d_ml_[0-9]*T000000Z.nc"
-   # further options of interp_to_pressure_levels.py, e.g. "--plevels 85000,50000,20000"
+   # further options of interp_to_pressure_levels.py, e.g. "--plevels 85000,50000,20000",
+   # "--nfiles 4" (files in parallel)
    interp_to_plev_args: ""
+   # partition and batch flags of the postprocessing job. On a partition with a small
+   # per-user CPU limit (nesh data: 4 CPUs) set interp_to_plev_exclusive: False and
+   # interp_to_plev_additional_flags (replace computer.additional_flags, which ask for
+   # whole nodes), e.g. ["--cpus-per-task=4"] together with "--nfiles 4".
+   interp_to_plev_queue: ${computer.partitions.pp.name}
+   interp_to_plev_exclusive: True
+   interp_to_plev_additional_flags: ${computer.additional_flags}
 
    compile_infos:
       choose_version:
@@ -842,7 +853,9 @@ icon:
                icon_interp_to_plev:
                   batch_or_shell: shell
                   order_in_cluster: concurrent
-                  run_on_queue: ${computer.partitions.pp.name}
+                  run_on_queue: ${icon.interp_to_plev_queue}
+                  exclusive: ${icon.interp_to_plev_exclusive}
+                  additional_flags: ${icon.interp_to_plev_additional_flags}
                   run_after: tidy
                   script_dir: ${general.esm_configs_dir}/components/icon
                   submit_to_batch_system: True

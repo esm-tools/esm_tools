@@ -8,14 +8,15 @@
 #   interp_to_plev.sh <path> <start_date> <end_date> \
 #       <monthly_pattern> <monthly_ml_files> <daily_pattern> <daily_ml_files> [args...]
 # <start_date>, <end_date>: YYYYMMDD (dates in the file names of the run)
-# <*_ml_files>: move | remove | keep (see interp_to_pressure_levels.py)
+# <*_ml_files>: move | rsync | remove | keep (see interp_to_pressure_levels.py;
+#   rsync needs --ml-dir <dir> among the further args)
 # An empty pattern ("") skips that step. Further args are passed to both calls.
 # The monthly step uses --missing-ok: a run that ends within a month (short test runs)
 # has no monthly file. A missing daily file is an error.
 # Both steps always run; the exit status is non-zero if one of them failed.
 
 if [ $# -lt 7 ]; then
-    sed -n '2,15p' "$0"
+    sed -n '2,16p' "$0"
     exit 2
 fi
 

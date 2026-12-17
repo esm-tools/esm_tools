@@ -29,8 +29,17 @@ interpolation finished, so an existing output file is always complete.
 
 What happens to the *_ml_* input file afterwards (--ml-files):
   move    (default) move it into a "3d_ml" subdirectory of --path
+  ceph    move it to $CEPH/ICON-FESOM/<expid>/outdata/icon/3d_ml/ with rsync
+          (<expid> = file name prefix before "_atm_" unless --expid is given,
+          $CEPH can be overridden with --ceph-root). On nesh CEPH is only
+          mounted on the data and interactive partitions.
+  rsync   same, but to any directory given with --ml-dir
+          For ceph and rsync the source is deleted only if rsync succeeded
+          (rsync --remove-source-files), retried --rsync-retries times.
   remove  delete it
   keep    leave it in place (same as the old --keep-ml-files)
+--ml-dest ceph|local|keep (the option of the stand-alone version in
+icon-fesom-analysis) is accepted as well: local = move.
 An input file is only moved or removed after the output file passed a
 check against it (same time axis, all interpolated variables present
 with the full shape, finite values in the last time step). This check
@@ -60,10 +69,13 @@ Usage
 """
 import argparse
 import glob
+import multiprocessing as mp
 import os
 import re
 import shutil
+import subprocess
 import sys
+import time
 
 import numpy as np
 from netCDF4 import Dataset
@@ -153,6 +165,43 @@ def move_ml_file(infile, path, dry_run=False, ml_subdir='3d_ml'):
     print(f'  moved -> {dest}')
 
 
+def rsync_ml_file(infile, dest_dir, dry_run=False, retries=5, wait=60):
+    """rsync a successfully-processed *_ml_* input file into dest_dir and delete
+    the source only if rsync succeeded (--remove-source-files). Retries on
+    failure; the source file is kept if all attempts fail. Returns True on success."""
+    dest_dir = dest_dir.rstrip('/') + '/'
+    if dry_run:
+        print(f'  [dry run] would rsync -> {dest_dir} and remove the source')
+        return True
+    cmd = ['rsync', '-a', '--remove-source-files', infile, dest_dir]
+    for attempt in range(1, retries + 1):
+        try:
+            os.makedirs(dest_dir, exist_ok=True)
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            rc, err = res.returncode, res.stderr.strip()
+        except OSError as e:
+            rc, err = -1, str(e)
+        if rc == 0 and not os.path.exists(infile):
+            print(f'  moved (rsync) -> {os.path.join(dest_dir, os.path.basename(infile))}')
+            return True
+        print(f'  [rsync attempt {attempt}/{retries} failed (rc={rc}): {err}]')
+        if attempt < retries:
+            time.sleep(wait)
+    print(f'  [ERROR: could not rsync {infile} to {dest_dir}, source file kept]')
+    return False
+
+
+def resolve_expid(infile, expid=None):
+    """Experiment id: explicit `expid`, else the file name prefix before
+    "_atm_" (e.g. IF-SW026_atm_3d_ml_daily_... -> IF-SW026)."""
+    if expid:
+        return expid
+    m = re.match(r'(.+?)_atm_', os.path.basename(infile))
+    if not m:
+        raise ValueError(f'Cannot derive experiment id from {infile!r}; pass --expid')
+    return m.group(1)
+
+
 def remove_ml_file(infile, outfile, dry_run=False):
     """Delete a successfully-processed *_ml_* input file."""
     if os.path.realpath(infile) == os.path.realpath(outfile):
@@ -171,7 +220,14 @@ def file_date(path):
 
 
 def find_files(path, pattern, start_date=None, end_date=None):
-    files = sorted(glob.glob(os.path.join(path, pattern)))
+    matches = sorted(glob.glob(os.path.join(path, pattern)))
+    # symlinks are only alternative names of files that are processed under their
+    # real name (e.g. the *0101T* -> *0102T* links made for cmpitool) and break
+    # once their target has been moved away
+    links = [f for f in matches if os.path.islink(f)]
+    if links:
+        print(f'Skipping {len(links)} symlink(s) matching {pattern!r} in {path!r}')
+    files = [f for f in matches if not os.path.islink(f) and os.path.isfile(f)]
     # never take our own output as input (e.g. a pattern like '*daily*')
     files = [f for f in files if '_pl_' not in os.path.basename(f)
              and not f.endswith('.tmp')]
@@ -354,9 +410,45 @@ def handle_ml_file(infile, outfile, args, exclude):
     print('  output check OK')
     if args.ml_files == 'move':
         move_ml_file(infile, args.path, dry_run=args.dry_run)
+    elif args.ml_files == 'rsync':
+        return rsync_ml_file(infile, args.ml_dir, dry_run=args.dry_run,
+                             retries=args.rsync_retries)
+    elif args.ml_files == 'ceph':
+        dest_dir = os.path.join(args.ceph_root, 'ICON-FESOM',
+                                resolve_expid(infile, args.expid), 'outdata', 'icon', '3d_ml')
+        return rsync_ml_file(infile, dest_dir, dry_run=args.dry_run,
+                             retries=args.rsync_retries)
     elif args.ml_files == 'remove':
         remove_ml_file(infile, outfile, dry_run=args.dry_run)
     return True
+
+
+def process_one_file(task):
+    """Interpolate one input file (unless its output exists) and then check the
+    output and move/rsync/remove/keep the input. Returns (infile, ok). Runs in a
+    worker process with --nfiles > 1."""
+    infile, outfile, plevels, exclude, args = task
+    if os.path.exists(outfile) and not args.force:
+        print(f'{infile}\n  -> {outfile}  [skip: already exists, use --force to overwrite]')
+    elif args.dry_run:
+        print(f'{infile}\n  -> {outfile}  [dry run: would interpolate]')
+        if args.ml_files != 'keep':
+            print(f'  [dry run] would then {args.ml_files} {infile} '
+                  f'if the output check passes')
+        return infile, True
+    else:
+        try:
+            interp_file(infile, outfile, plevels, args.pres_var, args.vert_dim,
+                        exclude, args.complevel)
+        except Exception as e:
+            print(f'  [ERROR: interpolation failed, keeping {infile}: {e}]')
+            return infile, False
+    try:
+        ok = handle_ml_file(infile, outfile, args, exclude)
+    except Exception as e:
+        print(f'  [ERROR: handling {infile} failed, file kept: {e}]')
+        ok = False
+    return infile, bool(ok)
 
 
 def main():
@@ -376,10 +468,29 @@ def main():
     parser.add_argument('--force', action='store_true',
                          help='Overwrite output files that already exist '
                               '(default: skip them)')
-    parser.add_argument('--ml-files', choices=('move', 'remove', 'keep'), default='move',
+    parser.add_argument('--ml-files', choices=('move', 'ceph', 'rsync', 'remove', 'keep'),
+                         default='move',
                          help='What to do with a *_ml_* input file after its output '
                               'file passed the check: move it into a "3d_ml" '
-                              'subdirectory of --path (default), remove it, or keep it')
+                              'subdirectory of --path (default), rsync it to '
+                              '$CEPH/ICON-FESOM/<expid>/outdata/icon/3d_ml (ceph) or to '
+                              '--ml-dir (rsync) and delete the source, remove it, or keep it')
+    parser.add_argument('--ml-dest', choices=('ceph', 'local', 'keep'), default=None,
+                         dest='ml_dest',
+                         help='Alternative to --ml-files (stand-alone version): '
+                              'ceph = --ml-files ceph, local = move, keep = keep')
+    parser.add_argument('--ceph-root', default=os.environ.get('CEPH'), dest='ceph_root',
+                         help='CEPH base directory for --ml-files ceph (default: $CEPH)')
+    parser.add_argument('--expid', default=None,
+                         help='Experiment id for the CEPH target directory '
+                              '(default: file name prefix before "_atm_")')
+    parser.add_argument('--nfiles', type=int, default=1,
+                         help='Number of input files to process in parallel (default: 1)')
+    parser.add_argument('--ml-dir', default=None, dest='ml_dir',
+                         help='Destination directory for --ml-files rsync '
+                              '(e.g. $CEPH/ICON-FESOM/<expid>/outdata/icon/3d_ml)')
+    parser.add_argument('--rsync-retries', type=int, default=5, dest='rsync_retries',
+                         help='rsync attempts per file, 60 s apart (default: 5)')
     parser.add_argument('--keep-ml-files', action='store_true',
                          help='Same as --ml-files keep')
     parser.add_argument('--missing-ok', action='store_true',
@@ -400,8 +511,22 @@ def main():
     parser.add_argument('--complevel', type=int, default=4,
                          help='zlib compression level for output (0 = off, default: 4)')
     args = parser.parse_args()
+    if args.ml_dest is not None:
+        args.ml_files = {'ceph': 'ceph', 'local': 'move', 'keep': 'keep'}[args.ml_dest]
     if args.keep_ml_files:
         args.ml_files = 'keep'
+    if args.ml_files == 'ceph':
+        if not args.ceph_root:
+            parser.error('--ml-files ceph requires $CEPH to be set (or --ceph-root)')
+        if not os.path.isdir(args.ceph_root):
+            parser.error(f'CEPH directory {args.ceph_root!r} not found (not mounted on this node?)')
+        if shutil.which('rsync') is None:
+            parser.error('--ml-files ceph requires rsync in $PATH')
+    if args.ml_files == 'rsync':
+        if not args.ml_dir:
+            parser.error('--ml-files rsync requires --ml-dir')
+        if shutil.which('rsync') is None:
+            parser.error('--ml-files rsync requires rsync in $PATH')
     for name in ('start_date', 'end_date'):
         value = getattr(args, name)
         if value is not None and not re.fullmatch(r'\d{8}', value):
@@ -427,27 +552,14 @@ def main():
     print(f'Found {len(files)} input file(s) for pattern {args.pattern!r} in {args.path!r}'
           f' (ml files: {args.ml_files}{", DRY RUN" if args.dry_run else ""})')
 
-    failed = []
-    for infile in files:
-        outfile = make_outfile_name(infile, outdir)
-        if os.path.exists(outfile) and not args.force:
-            print(f'{infile}\n  -> {outfile}  [skip: already exists, use --force to overwrite]')
-        elif args.dry_run:
-            print(f'{infile}\n  -> {outfile}  [dry run: would interpolate]')
-            if args.ml_files != 'keep':
-                print(f'  [dry run] would then {args.ml_files} {infile} '
-                      f'if the output check passes')
-            continue
-        else:
-            try:
-                interp_file(infile, outfile, plevels, args.pres_var, args.vert_dim,
-                            exclude, args.complevel)
-            except Exception as e:
-                print(f'  [ERROR: interpolation failed, keeping {infile}: {e}]')
-                failed.append(infile)
-                continue
-        if not handle_ml_file(infile, outfile, args, exclude):
-            failed.append(infile)
+    tasks = [(infile, make_outfile_name(infile, outdir), plevels, exclude, args)
+             for infile in files]
+    if args.nfiles > 1 and len(tasks) > 1 and not args.dry_run:
+        with mp.Pool(processes=min(args.nfiles, len(tasks))) as pool:
+            results = pool.map(process_one_file, tasks)
+    else:
+        results = [process_one_file(t) for t in tasks]
+    failed = [infile for infile, ok in results if not ok]
 
     if failed:
         print(f'Done with errors in {len(failed)} file(s), their input files were kept:')

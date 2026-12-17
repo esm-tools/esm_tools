@@ -219,8 +219,11 @@ computer:
                      OASIS_NETCDF: $NETCDF_DIR
                      OASIS_NETCDFF: $NETCDF_DIR
 
-                     # bug in PMix 5.0.x
-                     PMIX_MCA_gdsr: ^shmem
+                     # bug in PMIx 5.0.x: the gds/shmem component crashes mpirun at launch
+                     # for large jobs (PMIX_ERR_NOMEM gds_shmem.c, seen with 1152 tasks);
+                     # select the hash component. (Was "PMIX_MCA_gdsr: ^shmem", a typo
+                     # for the framework name "gds" without any effect.)
+                     PMIX_MCA_gds: hash
 
              intel2023_ompi415:
 

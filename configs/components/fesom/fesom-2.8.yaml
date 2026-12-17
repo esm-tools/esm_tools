@@ -41,12 +41,16 @@ fesom:
       # LIBFYAMLROOT and NETLIBLAPACKROOT are exported per machine in
       # configs/setups/icon-fesom/icon-fesom.yaml
       "2.8-main-yac":
-        # FESOM main (at 20d3fdbb, 2026-11-25) plus two commits, on a fork until they
+        # FESOM main (at 20d3fdbb, 2026-11-25) plus these commits, on a fork until they
         # are upstream:
         #  - YAC mask for ice-shelf cavity nodes (no-op without cavities); was the
         #    local patch patches/2.8-main-yac/0001-yac-mask-cavity-nodes.patch
         #  - XIOS registration of the sea-ice/snow budget, concentration tendency
         #    and MLD4 streams (cherry-picked from tag 2.8.4_seaicebudget)
+        #  - YAC: keep the wind stress between coupling exchanges (dt < coupling
+        #    period; same as FESOM/fesom2#1051)
+        #  - restart mkdir via mkdir(2) from libc instead of a forked shell (the
+        #    fork sometimes failed on one rank and killed the job)
         branch: "icon-fesom-v3-yac-cavity-mask"
         git-repository:
         - https://github.com/seb-wahl/fesom2.git

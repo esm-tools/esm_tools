@@ -2922,7 +2922,7 @@ oasis3mct:
                     add_coupling_target_fields:
                         rst_co2_ao.nc:
                             - 'XCO2_oce <--gauswgt_i-- A_XCO2_oce'
-                            - 'A_FCO2_oce <--gauswgt_gss-- FCO2_feom'
+                            - 'A_FCO2_oce <--gauswgt_gssmar-- FCO2_feom'
             # Restates the rst_co2_ao.nc list (add_coupling_target_fields replaces a
             # file's list) with the pressure field appended last.
             choose_general.with_mslp_oce_coupling:
@@ -2930,7 +2930,7 @@ oasis3mct:
                     add_add_coupling_target_fields:
                         rst_co2_ao.nc:
                             - 'XCO2_oce <--gauswgt_i-- A_XCO2_oce'
-                            - 'A_FCO2_oce <--gauswgt_gss-- FCO2_feom'
+                            - 'A_FCO2_oce <--gauswgt_gssmar-- FCO2_feom'
                             - 'mslp_oce <--gauswgt_i-- A_MSLP'
 
             # Specify which restart files need bidirectional merging
@@ -3000,7 +3000,7 @@ oasis3mct:
                     add_coupling_target_fields:
                         rst_co2_ao.nc:
                             - 'XCO2_oce <--gauswgt_i-- A_XCO2_oce'
-                            - 'A_FCO2_oce <--gauswgt_gss-- FCO2_feom'
+                            - 'A_FCO2_oce <--gauswgt_gssmar-- FCO2_feom'
             # Restates the rst_co2_ao.nc list (add_coupling_target_fields replaces a
             # file's list) with the pressure field appended last.
             choose_general.with_mslp_oce_coupling:
@@ -3008,7 +3008,7 @@ oasis3mct:
                     add_add_coupling_target_fields:
                         rst_co2_ao.nc:
                             - 'XCO2_oce <--gauswgt_i-- A_XCO2_oce'
-                            - 'A_FCO2_oce <--gauswgt_gss-- FCO2_feom'
+                            - 'A_FCO2_oce <--gauswgt_gssmar-- FCO2_feom'
                             - 'mslp_oce <--gauswgt_i-- A_MSLP'
 
             # Specify which restart files need bidirectional merging

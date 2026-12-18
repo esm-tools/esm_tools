@@ -17,7 +17,7 @@ general:
     base_dir: "/work/ba1066/${user}/runtime/${general.setup_name}-${general.version}/"
     nday: 0
     nmonth: 0
-    nyear: 5
+    nyear: 10
     clean_old_rundirs_except: 10
     clean_old_rundirs_keep_every: 10
     use_venv: true

@@ -1,7 +1,7 @@
 # =============================================================================
 # test runscript for 
 # - setup: awicm1-recom
-# - machine: mistral
+# - machine: levante
 # - scenario: HIST
 # - initial run
 # =============================================================================

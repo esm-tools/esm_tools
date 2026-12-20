@@ -1,7 +1,7 @@
 # =============================================================================
 # test runscript for
 # - setup: awicm1-recom
-# - machine: mistral
+# - machine: levante
 # - scenario: PI-CTRL
 # - initial run
 # =============================================================================

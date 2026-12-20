@@ -20,6 +20,7 @@ general:
     - "input"
     compute_file_checksums: False
     parallel_file_movements: "dask"
+    parallel_file_checksums: "dask"
     force_overwrite_in_file_movements: False
 
 # Defaults to be added to each model or component
@@ -48,6 +49,7 @@ dask:
     # List of actions that should trigger a dask cluster initialization
     actions:
         - "parallel_file_movements"
+        - "parallel_file_checksums"
 
 computer:
     post_run_commands:

@@ -1,4 +1,3 @@
-import concurrent
 import copy
 import filecmp
 import glob
@@ -11,14 +10,13 @@ import sys
 
 import f90nml
 import yaml
-from dask import distributed as daskd
 from loguru import logger
 
 import esm_parser
 from esm_tools import user_error, user_note
 
 from . import helpers, jinja
-from .dask_cluster import DaskStatus, get_dask_cluster_status, wait_for_dask_status
+from .parallel import close_parallel_client, get_parallel_client
 
 
 def rename_sources_to_targets(config):
@@ -873,7 +871,7 @@ def compute_and_log_file_checksums(config):
     if not compute_file_checksums:
         return config
 
-    logger.debug("\n::: Computing file checksums in ``{target}``")
+    logger.debug(f"\n::: Computing file checksums in ``{target}``")
     jobtype = config["general"].get("jobtype", "unknown")
     filetypes = config["general"]["relevant_filetypes"]
     expid = config["general"]["expid"]
@@ -968,13 +966,71 @@ def _compute_checksums_for_dir(config, target):
         )
         exit(1)
 
-    # Compute the checksums of all files in the target directory
-    # TODO: parallelize this
-    checksums = {}
+    # Compute the checksums of all files in the target directory, sequentially or
+    # in parallel depending on ``general.parallel_file_checksums``
+    parallel_file_checksums = config["general"].get("parallel_file_checksums", False)
+    client, parallel_file_checksums = get_parallel_client(
+        config, parallel_file_checksums, "file checksums"
+    )
+
+    # Execute with or without futures (parallelization on/off)
+    futures = {}
     for f in file_paths:
-        checksums[f] = hashlib.md5(open(f, "rb").read()).hexdigest()
+        if client:
+            # Parallel
+            futures[f] = client.submit(compute_md5_checksum, f)
+        else:
+            # Sequential
+            futures[f] = compute_md5_checksum(f)
+
+    checksums = {}
+    for f, checksum_output in futures.items():
+        if client:
+            try:
+                checksum = checksum_output.result()
+            # If something goes wrong in the parallel execution, try again serially
+            except Exception:
+                logger.debug(
+                    f"Parallel checksum computation of file {f} failed. "
+                    "Trying again serially."
+                )
+                checksum = compute_md5_checksum(f)
+        else:
+            checksum = checksum_output
+        checksums[f] = checksum
+
+    close_parallel_client(client, parallel_file_checksums)
 
     return checksums
+
+
+def compute_md5_checksum(file_path, chunk_size=8 * 1024 * 1024):
+    """
+    Compute the md5 checksum of a file, reading it in chunks to avoid loading
+    large files (e.g. restarts) entirely into memory.
+
+    Kept as a module-level function with only simple arguments so that it can be
+    submitted to dask workers and thread pools.
+
+    Parameters
+    ----------
+    file_path : str
+        Path of the file
+    chunk_size : int
+        Number of bytes read at a time
+
+    Returns
+    -------
+    str
+        The hexadecimal md5 checksum of the file
+    """
+    md5 = hashlib.md5()
+    with open(file_path, "rb") as f:
+        # Loop to read the file in chunks and update the md5 hash, avoiding entirely
+        # loading large files into memory
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            md5.update(chunk)
+    return md5.hexdigest()
 
 
 def check_for_unknown_files(config):
@@ -1099,7 +1155,6 @@ def copy_files(config, filetypes, source, target):
     helpers.print_datetime(config)
 
     parallel_file_movements = config["general"].get("parallel_file_movements", False)
-    dask_scheduler_json = config["dask"]["scheduler_json"]
 
     successful_files = []
     missing_files = {}
@@ -1110,57 +1165,9 @@ def copy_files(config, filetypes, source, target):
 
     # Initialization for parallelization with futures
     futures = {}
-    if parallel_file_movements in ["threads", "dask"]:
-        # Get the type of node (login_nodes vs other types)
-        _, node = esm_parser.determine_computer_and_node_from_hostname()
-
-        # Initialize client
-        # Dask should only run on compute nodes
-        if parallel_file_movements == "dask" and node != "login_nodes":
-            dask_config = config.get("dask", {})
-            client_timeout = dask_config.get("client_timeout", 0.01)
-            timeout = dask_config.get("workers_timeout", 5)
-            poll_interval = dask_config.get("poll_interval", 0.5)
-            dask_cluster_status, n_workers = wait_for_dask_status(
-                dask_scheduler_json,
-                target_status=DaskStatus.RUNNING,
-                timeout=timeout,
-                poll_interval=poll_interval,
-                description="Waiting for dask cluster to be running",
-                client_timeout=client_timeout,
-            )
-            if n_workers > 0 and dask_cluster_status >= DaskStatus.RUNNING:
-                logger.info(
-                    f"Using dask for parallel file movements with {n_workers} workers"
-                )
-                client = daskd.Client(scheduler_file=dask_scheduler_json)
-            else:
-                parallel_file_movements = "threads"
-                logger.warning(
-                    "Dask workers not available. Defaulting to threads parallelization "
-                    "in one single node"
-                )
-        elif parallel_file_movements == "dask" and node == "login_nodes":
-            logger.debug("Running from the login node, using threads instead of dask")
-            parallel_file_movements = "threads"
-
-        if parallel_file_movements == "threads":
-            number_of_threads = (
-                config["computer"]
-                .get("partitions", {})
-                .get("compute", {})
-                .get("cores_per_node", 2)
-            )
-            # For login nodes take only 1/3 of the possible threads
-            if node == "login_nodes":
-                number_of_threads = number_of_threads // 3
-            else:
-                number_of_threads = number_of_threads - 1
-
-            client = concurrent.futures.ThreadPoolExecutor(number_of_threads)
-            logger.info(
-                f"Using {number_of_threads} threads for parallel file movements"
-            )
+    client, parallel_file_movements = get_parallel_client(
+        config, parallel_file_movements, "file movements"
+    )
 
     # See the default intermediate movements list in `configs/defaults/general.yaml`
     intermediate_movements = config["general"].get(
@@ -1293,6 +1300,8 @@ def copy_files(config, filetypes, source, target):
             successful_files.append(file_source)
         else:
             missing_files.update({file_target: file_source})
+
+    close_parallel_client(client, parallel_file_movements)
 
     if missing_files:
         if not "files_missing_when_preparing_run" in config["general"]:

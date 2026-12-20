@@ -18,6 +18,16 @@ general:
     nday: 0
     nmonth: 0
     nyear: 10
+    # the first four legs (1850-1869) ran 5 years each
+    choose_general.run_number:
+        1:
+            nyear: 5
+        2:
+            nyear: 5
+        3:
+            nyear: 5
+        4:
+            nyear: 5
     clean_old_rundirs_except: 10
     clean_old_rundirs_keep_every: 10
     use_venv: true

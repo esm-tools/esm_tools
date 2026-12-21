@@ -51,8 +51,9 @@ def parse_arguments(argv):
             nargs=2,
             action="append",
             metavar=("DISCHARGE", "CELL_AREA"),
-            required=True,
-            help="one ice domain's discharge file and its cell area file",
+            default=[],
+            help="one ice domain's discharge file and its cell area file; without "
+            "any, the ice sheet hosing is 0 and only constant regions are written",
         )
         parser.add_argument("--discharge_varname", default=DISCHARGE_VARNAME)
         parser.add_argument(
@@ -158,9 +159,6 @@ def main(argv):
             contribution if discharge_tot is None else discharge_tot + contribution
         )
 
-    print(f" * Total over {len(pairs)} ice domain(s), distribute over FESOM evenly")
-    discharge = -discharge_tot / fesom_area
-
     region_file = os.path.join(hosing_dir, "landice_nodes_in_region_1.out")
     if not os.path.isfile(region_file):
         nod2d = pd.read_csv(
@@ -172,7 +170,13 @@ def main(argv):
         nodes = nod2d.iloc[:, 0]
         nodes.to_csv(region_file, header=[str(len(nodes.values))], index=False)
 
-    mass_loss = float(discharge.squeeze().values)
+    if discharge_tot is None:
+        # still write the file: an old one must not be read as this year's
+        print(" * no ice domain delivered a discharge field: ice sheet hosing 0")
+        mass_loss = 0.0
+    else:
+        print(f" * Total over {len(pairs)} ice domain(s), distribute over FESOM evenly")
+        mass_loss = float((-discharge_tot / fesom_area).squeeze().values)
     fluxes = [mass_loss]
     for i, (nodes_file, value, unit) in enumerate(constant_regions, start=2):
         nodes = read_nodes(nodes_file)

@@ -13,19 +13,27 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ice_domain_env  # noqa: E402
 
 
-def fesom_use_cavity(config):
-    """FESOM's use_cavity as 0/1, from the runscript's namelist changes.
+def fesom_use_cavity_setting(config):
+    """FESOM's use_cavity as "1"/"0" if the runscript sets it, else "".
 
-    Falls back to the top level keys use_cavity / use_cav some runscripts set.
+    From the runscript's namelist changes, else the top level keys
+    use_cavity / use_cav some runscripts set.
     """
     fesom = config["fesom"]
     changes = (fesom.get("namelist_changes") or {}).get("namelist.config") or {}
     value = (changes.get("run_config") or {}).get(
-        "use_cavity", fesom.get("use_cavity", fesom.get("use_cav", False))
+        "use_cavity", fesom.get("use_cavity", fesom.get("use_cav"))
     )
+    if value is None:
+        return ""
     if isinstance(value, str):
         value = value.strip().strip(".").lower() in ("true", "t", "1", "yes")
-    return int(bool(value))
+    return str(int(bool(value)))
+
+
+def fesom_use_cavity(config):
+    """FESOM's use_cavity as 0/1 from the runscript (0 if it does not set it)."""
+    return int(fesom_use_cavity_setting(config) or 0)
 
 
 def fesom_disch_files(config):
@@ -168,9 +176,13 @@ def prepare_environment(config):
 
             # FESOM ice shelf cavities (namelist.config run_config:use_cavity).
             # ice2fesom checks it against each ice domain's cavity_coupling
-            # (distribute_total_discharge_over_ocean). The namelist FESOM
-            # actually reads wins over the runscript's namelist changes.
+            # (distribute_total_discharge_over_ocean). A value the runscript
+            # sets wins: the namelist.config in the run's config folder can be
+            # a leftover of an interrupted prepare without the runscript's
+            # namelist changes (alltest_20261201, 3141: exit 75). That file
+            # counts only when the runscript does not set use_cavity.
             "FESOM_USE_CAVITY_OCEAN": fesom_use_cavity(config),
+            "FESOM_USE_CAVITY_FROM_RUNSCRIPT": int(fesom_use_cavity_setting(config) != ""),
             # checked against the discharge files the ice domains made
             # (ice2fesom_check_disch_files)
             "FESOM_DISCH_FILES": fesom_disch_files(config),

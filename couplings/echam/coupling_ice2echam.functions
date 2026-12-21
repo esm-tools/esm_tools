@@ -214,6 +214,7 @@ ice2echam_global() {
                 iterative_coupling_ice_jsbach_update_glacial_mask
         else
             ln -sf ${FORCING_DIR_jsbach}/jsbach.nc ${COUPLE_DIR}/latest_jsbach_init_file.nc
+            ice2echam_link_unchanged_jsbach_restarts
         fi
         #############
         if [ "$ISM_TO_ECHAM_update_land_runoff" -eq 1 ]; then
@@ -325,6 +326,23 @@ ice2echam_restore_restarts() {
 ice2echam_mark_restarts() {
         for _mr_file in $(ice2echam_edited_restarts); do
                 md5sum < ${_mr_file} | cut -d' ' -f1 > ${_mr_file%.nc}_pre_ice2echam.state
+        done
+}
+
+## @fn ice2echam_link_unchanged_jsbach_restarts()
+## Without update_glacial_mask the JSBACH and veg restarts stay as the model
+## wrote them. Their latest_* links still point at them, so that the same
+## general.files_to_wait_for works with every setting (prepcompute stops
+## when a listed file never appears). Nothing reads these two links.
+ice2echam_link_unchanged_jsbach_restarts() {
+        typeset _lu_kind _lu_rst
+        for _lu_kind in jsbach veg; do
+                _lu_rst=$(readlink -f ${RESTART_DIR_jsbach}/restart_${EXP_ID}_${_lu_kind}.nc)
+                if [ -f "${_lu_rst}" ]; then
+                        ln -sf "${_lu_rst}" ${COUPLE_DIR}/latest_${_lu_kind}_restart_file.nc
+                else
+                        echo "                -   no ${_lu_kind} restart to link (${RESTART_DIR_jsbach}/restart_${EXP_ID}_${_lu_kind}.nc)"
+                fi
         done
 }
 

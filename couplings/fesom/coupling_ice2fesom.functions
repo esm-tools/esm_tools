@@ -45,6 +45,9 @@ function ice2fesom {
 	    return
     else
         echo " * generate landice freshwater flux for global salinity adjustment"
+        # Last year's file must not count as this year's: prepcompute waits
+        # for it (general.files_to_wait_for), and FESOM would read it.
+        rm -f "${COUPLE_DIR}/landice_yearly_mass_loss.out"
         distribute_total_discharge_over_ocean
     fi
 
@@ -1090,11 +1093,17 @@ function iterative_coupling_pism_ocean_prepare_ocean_icebergmodel_forcing {
 ## fields live on different ice grids and are integrated separately by
 ## apply_hosing_correction.py, which accepts an arbitrary number of pairs.
 ## @fn ice2fesom_use_cavity()
-## Prints 1 if FESOM runs with ice shelf cavities, else 0: use_cavity from the
-## namelist.config FESOM reads (FESOM_NAMELIST_CONFIG) if it is there, else
-## FESOM_USE_CAVITY_OCEAN (runscript, env_awiesm.py).
+## Prints 1 if FESOM runs with ice shelf cavities, else 0. A use_cavity the
+## runscript sets wins (FESOM_USE_CAVITY_OCEAN, env_awiesm.py): the
+## namelist.config in the run's config folder may be left over from an
+## interrupted prepare, without the runscript's namelist changes. Only when the
+## runscript does not set it, that file (FESOM_NAMELIST_CONFIG) is read.
 ice2fesom_use_cavity() {
         typeset _nml=${FESOM_NAMELIST_CONFIG:-} _v
+        if [ "x${FESOM_USE_CAVITY_FROM_RUNSCRIPT:-0}" == "x1" ]; then
+                echo ${FESOM_USE_CAVITY_OCEAN:-0}
+                return
+        fi
         if [ -n "${_nml}" ] && [ -f "${_nml}" ]; then
                 _v=$(sed -n 's/!.*//; s/^[[:space:]]*use_cavity[[:space:]]*=[[:space:]]*\([^,[:space:]]*\).*/\1/Ip' "${_nml}" | tail -1)
                 if [ -n "${_v}" ]; then
@@ -1300,17 +1309,16 @@ distribute_total_discharge_over_ocean() {
                 echo "            * sub-shelf melt left to FESOM's cavities for:${_cav_domains}"
         fi
 
+        # Without any discharge field the ice sheet hosing is 0, but the file is
+        # still written (with any constant hosing), so FESOM does not read last
+        # year's (removed at the start of ice2fesom).
         if [ "x${_hos_pairs}" = "x" ]; then
-                echo "            * no ice domain delivered a discharge field, no hosing correction"
-                return 0
+                echo "            * no ice domain delivered a discharge field: ice sheet hosing 0"
         fi
 
         CELL_AREA_FESOM_FILE=${CELL_AREA_FESOM_FILE:-"fesom.mesh.diag.nc"}
         echo; echo "            * Start apply_hosing_correction.py with:${_hos_pairs} ${MESH_DIR_fesom}/${CELL_AREA_FESOM_FILE} ${COUPLE_DIR} "
         module load python3
-        if [ -f "${COUPLE_DIR}/landice_yearly_mass_loss.out" ]; then
-            rm ${COUPLE_DIR}/landice_yearly_mass_loss.out
-        fi
 
         # Constant hosing into one region on top of the ice sheet hosing
         # (FESOM region 2). New keys: constant_landice_hosing (value),

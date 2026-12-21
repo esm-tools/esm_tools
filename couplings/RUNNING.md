@@ -118,7 +118,7 @@ general:
         - "latest_jsbach_restart_file.nc"
         - "latest_veg_restart_file.nc"
         - "latest_target_orography.nc"
-        - "landice_yearly_mass_loss.out"
+        - "landice_yearly_mass_loss.out"  # after the latest_* files (section 6)
 
 echam:
     workflow:
@@ -420,7 +420,7 @@ pism_nh:
 | `PICO_basins_only_file` (or `basin_file`) | — | file holding the PICO `basins` field, required by `PICO_OCEAN`. Must be on the same grid as the domain's ocean forcing. Both spellings are accepted: the dual-hemisphere tree used the first, the single ice sheet tree the second |
 | `iceberg_coupling` | `False` | this domain delivers ice→ocean forcing / iceberg discharge. The calving (PISM's discharge, chunk mean) then goes to FESOM as icebergs and is taken out of the mass loss sent to the rivers and the hosing; must match FESOM's `use_icebergs` (else exit 74). With `geometry.front_retreat.prescribed.file` in `kv_pairs` the discharge is 0 wherever that file allows no ice (e.g. Tibet), since PISM books cleared ice there as discharge |
 | `mass_loss_total` | `pism_budget` | total of the mass-loss flux. Δthk (restart at the end minus the chunk's input) also holds whatever happens to the input when PISM starts from it (regridding, bootstrapping): −518 instead of −662 Gt/yr for Antarctica in `dual_hemisphere_t02`. `pism_budget`: the total is set to the chunk mean of PISM's scalar budget (the `*_ts_*.nc` of all runs of the chunk, joined: surface + basal mass flux + discharge, + conservation error if written), the pattern stays that of Δthk; both totals are logged. If a run's ts file or the variables are missing: a warning, Δthk kept. `thk_difference`: Δthk's own total (legacy) |
-| `cavity_coupling` | `False` | FESOM resolves the melt under this domain's ice shelves in its cavities (`use_cavity`). PISM's sub-shelf melt (`basal_mass_flux_floating`, chunk mean) is then taken out of the mass loss sent to the rivers and the hosing, so that it reaches the ocean once. Needs `basal_mass_flux_floating` in PISM's extra output (else exit 42). Set it only for domains whose shelves lie in FESOM's cavity mask (Antarctica). Checked in `ice2fesom` against FESOM's `use_cavity` (from the `namelist.config` FESOM reads, else the runscript's namelist changes): `cavity_coupling: 1` without FESOM cavities stops with exit 75 (the melt would reach the ocean nowhere); Then the geometry: each domain's floating ice at the end of its chunk (`ice_floating.nc`, written by `pism2atmosphere` from PISM's own `mask` = 3 of the last extra output step, so PISM's sea level is respected; without `mask` from thk/topg at sea level 0, with a note) is put on the FESOM nodes and compared with FESOM's cavity nodes (`cavity_depth@node.out` in the mesh). A domain without `cavity_coupling` that has ≥ 10 % of its floating nodes in cavities stops with exit 75 (that melt would reach the ocean twice; below 10 % a warning). A domain with `cavity_coupling` but no floating ice in the cavities at all stops too. The share of a domain's floating ice outside FESOM's cavities is logged; that melt reaches the ocean nowhere (warning from 10 %; `dual_hemisphere_t02`: 20 % for Antarctica). Without `ocean.griddes` or `cavity_depth@node.out` only the flag check above is done |
+| `cavity_coupling` | `False` | FESOM resolves the melt under this domain's ice shelves in its cavities (`use_cavity`). PISM's sub-shelf melt (`basal_mass_flux_floating`, chunk mean) is then taken out of the mass loss sent to the rivers and the hosing, so that it reaches the ocean once. Needs `basal_mass_flux_floating` in PISM's extra output (else exit 42). Set it only for domains whose shelves lie in FESOM's cavity mask (Antarctica). Checked in `ice2fesom` against FESOM's `use_cavity` (as the runscript sets it; only if it does not, from the `namelist.config` in the run's config folder, which can be left over from an interrupted prepare): `cavity_coupling: 1` without FESOM cavities stops with exit 75 (the melt would reach the ocean nowhere); Then the geometry: each domain's floating ice at the end of its chunk (`ice_floating.nc`, written by `pism2atmosphere` from PISM's own `mask` = 3 of the last extra output step, so PISM's sea level is respected; without `mask` from thk/topg at sea level 0, with a note) is put on the FESOM nodes and compared with FESOM's cavity nodes (`cavity_depth@node.out` in the mesh). A domain without `cavity_coupling` that has ≥ 10 % of its floating nodes in cavities stops with exit 75 (that melt would reach the ocean twice; below 10 % a warning). A domain with `cavity_coupling` but no floating ice in the cavities at all stops too. The share of a domain's floating ice outside FESOM's cavities is logged; that melt reaches the ocean nowhere (warning from 10 %; `dual_hemisphere_t02`: 20 % for Antarctica). Without `ocean.griddes` or `cavity_depth@node.out` only the flag check above is done |
 | `thk_threshold` | `5.0` | ice thickness above which a cell counts as glaciated |
 | `select_min_glacial_depth` | `1` | glacial mask criterion |
 | `glacial_mask_from_pos_smb` | `1` | ECHAM glacier mask: `1` = ice thicker than `thk_threshold` **or** positive SMB, `0` = ice thickness only (ice-free land with positive SMB does not become glacier) |
@@ -476,13 +476,19 @@ Not in the yaml — export them in the environment if you need them:
   | file | written only with |
   |---|---|
   | `latest_target_orography.nc` | `echam.update_ice_orography` (default on) |
-  | `latest_jsbach_restart_file.nc`, `latest_veg_restart_file.nc` | `echam.update_glacial_mask` (default on) |
   | `latest_gfw_atmo.nc` | `echam.update_land_runoff` (default on) |
-  | `landice_yearly_mass_loss.out` | at least one ice domain delivering a discharge field (`ice2fesom`) |
 
-  `landice_yearly_mass_loss.out` is not removed at the start of the couple-in
-  but only by `ice2fesom` just before it writes the new one, so until then the
-  wait can find last year's file.
+  The other files of the list above are written with every setting:
+  `latest_jsbach_restart_file.nc` and `latest_veg_restart_file.nc` point at the
+  unedited restarts when `update_glacial_mask` is off, and
+  `landice_yearly_mass_loss.out` is written with an ice sheet hosing of 0 when
+  no ice domain delivers a discharge field.
+  `landice_yearly_mass_loss.out` is the one listed file that keeps its name
+  from year to year: `ice2fesom` removes last year's when it starts. It runs in
+  parallel with `prepcompute`, so keep the file after the `latest_*` files in
+  the list. `prepcompute` checks the files in list order, and the `latest_*`
+  files appear only after the ECHAM restart edits, minutes after `ice2fesom`
+  has started. Listed first, the wait could take last year's file.
 * If an ice domain does not deliver, `ice2echam` now names the missing files and
   stops with exit 72 instead of failing later inside `cdo`.
 * Set `PYTHONDONTWRITEBYTECODE` so the resubmission cannot fall over while

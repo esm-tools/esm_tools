@@ -913,13 +913,14 @@ computer:
                ozone_dir: ""
                jsbach_ic_dir: ""
                jsbach_forcing_dir: ${jsbach_ic_dir}
-               # Emmy P4 (AlmaLinux 10), Intel oneAPI 2025.3; see glogin.intel.
+               # Emmy P4 (AlmaLinux 10). Default Intel oneAPI 2025.3 (glogin.intel); for gcc 15 use
+               # computer.compiler_mpi=gcc15_ompi5_p4 (glogin.gcc). LIBFYAMLROOT and the
+               # configure wrapper (icon_configure_wrapper) come from the compiler_mpi in glogin.yaml.
                # Setups (e.g. icon-fesom.yaml) can overwrite these values.
                compiler_mpi: intel2025_impi2021_p4
                iolibraries: system_libs
                add_export_vars:
-                  LIBFYAMLROOT: "/mnt/lustre-rzg/projects/geomar/HPC_libraries/oneapi2025.3.2/libfyaml-0.9"
-                  ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/glogin.intel"
+                  ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/${computer.icon_configure_wrapper}"
             "*":
                extpar_file: ""
                input_dir: ""
@@ -1016,6 +1017,6 @@ computer:
                compiler_mpi: intel2025_impi2021_p4
 
                add_export_vars:
-                  LIBFYAMLROOT: "/mnt/lustre-rzg/projects/geomar/HPC_libraries/oneapi2025.3.2/libfyaml-0.9"
+                  # LIBFYAMLROOT comes from the compiler_mpi in glogin.yaml
                   # optimization setting (from DKRZ)
                   MALLOC_TRIM_THRESHOLD_: "-1"

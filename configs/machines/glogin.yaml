@@ -257,6 +257,39 @@ computer:
              CXX: mpiicpx
              MPIROOT: "\"$(mpiifx -show | perl -lne 'm{ -I(.*?)/include } and print $1')\""
              MPI_LIB: "\"$(mpiifx -show |sed -e 's/^[^ ]*//' -e 's/-[I][^ ]*//g')\""
+             # libfyaml (needed by ICON/YAC) is not available as a module
+             LIBFYAMLROOT: "/mnt/lustre-rzg/projects/geomar/HPC_libraries/oneapi2025.3.2/libfyaml-0.9"
+
+          # ICON configure wrapper in configs/components/icon/ (used by icon.yaml)
+          icon_configure_wrapper: glogin.intel
+
+       # gcc 15.3 + OpenMPI 5.0.10 on the P4 / AlmaLinux 10 nodes, for ICON-FESOM
+       # (gcc15_ompi5 below is for FOCI-OpenIFS; it also loads eccodes/cdo/nco, which
+       # swap netcdf-c to 4.10.0). There is no eccodes module for gcc, so ICON is built
+       # without GRIB2 support (see glogin.gcc).
+       gcc15_ompi5_p4:
+
+          iolibraries: system_libs
+
+          add_module_actions:
+             - "load gcc/15.3.0"
+             - "load openmpi/5.0.10"
+
+          add_export_vars:
+             FC: mpifort
+             F77: mpifort
+             MPIFC: mpifort
+             CC: mpicc
+             CXX: mpicxx
+             MPIROOT: "\"$(dirname $(dirname $(which mpifort)))\""
+             MPI_LIB: "\"$(mpifort --showme:link)\""
+             # FESOM's CMake sets no -march for gfortran (the Intel build gets -xHost);
+             # CMake takes the initial CMAKE_Fortran_FLAGS from FFLAGS
+             FFLAGS: "\"-march=sapphirerapids -mtune=sapphirerapids\""
+             # libfyaml 0.9 built with gcc 15.3 (not available as a module)
+             LIBFYAMLROOT: "/mnt/lustre-rzg/projects/geomar/HPC_libraries/gcc15.3.0/libfyaml-0.9"
+
+          icon_configure_wrapper: glogin.gcc
 
        #
        # EMMY P3 / Rocky Linux 8.10 environments (roughly until end of 2026)
@@ -660,6 +693,25 @@ computer:
                         # For OASIS3-MCT5 from CERFACS
                         OASIS_NETCDF: $NETCDFROOT
                         OASIS_NETCDFF: $NETCDFFROOT
+
+                gcc15_ompi5_p4:
+                    # same versions as intel2025_impi2021_p4, but no eccodes (no gcc module)
+                    add_module_actions:
+                        - "load hdf5/1.14.6"
+                        - "load netlib-lapack/3.12.1"
+                        - "load libxml2/2.15.3"
+                        - "load netcdf-c/4.9.3"
+                        - "load netcdf-fortran/4.6.2"
+
+                    add_export_vars:
+                        HDF5_ROOT: $HDF5_MODULE_INSTALL_PREFIX
+                        HDF5ROOT: $HDF5_ROOT
+                        NETCDF_DIR: $NETCDF_C_MODULE_INSTALL_PREFIX
+                        NETCDFROOT: $NETCDF_C_MODULE_INSTALL_PREFIX
+                        NETCDFFROOT: $NETCDF_FORTRAN_MODULE_INSTALL_PREFIX
+                        NETLIBLAPACKROOT: $NETLIB_LAPACK_MODULE_INSTALL_PREFIX
+                        XML2ROOT: $LIBXML2_MODULE_INSTALL_PREFIX
+                        LD_LIBRARY_PATH: $NETCDFROOT/lib/:$NETCDFFROOT/lib/:$HDF5ROOT/lib/:$NETLIBLAPACKROOT/lib64/:$LD_LIBRARY_PATH
 
                 intel2025_impi2021_p4:
                     add_module_actions:

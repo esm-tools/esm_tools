@@ -1,0 +1,154 @@
+#!/bin/bash
+
+# ICON
+#
+# ------------------------------------------
+# Copyright (C) 2004-2026, DWD, MPI-M, DKRZ, KIT, ETH, MeteoSwiss
+# Contact information: icon-model.org
+# See AUTHORS.TXT for a list of authors
+# See LICENSES/ for license information
+# SPDX-License-Identifier: BSD-3-Clause
+# ------------------------------------------
+
+set -eu
+unset CDPATH
+ulimit -c 0
+
+script_dir=$(cd "$(dirname "$0")"; pwd)
+#icon_dir=$(cd "${script_dir}/../.."; pwd)
+icon_dir=$(cd "../"; pwd)
+
+################################################################################
+
+# glogin (GWDG Emmy P4, AlmaLinux 10): gcc 15.3 + OpenMPI 5.0.10.
+# Environment (modules, *ROOT variables, LIBFYAMLROOT) is set by ESM-Tools via
+# compiler_mpi gcc15_ompi5_p4 in configs/machines/glogin.yaml.
+# Production flags (ICON's own gcc configs, e.g. config/dkrz/levante.gcc, are
+# development builds with -fbounds-check, -finit-real=nan, ...).
+# Same instruction set as glogin.intel (-march=core-avx2): AVX2 (x86-64-v3).
+# No eccodes module for gcc -> no --enable-grib2 (not needed, all input is netCDF).
+# No --enable-parallel-netcdf: see the comment in glogin.intel (deadlock with
+# netcdf-c >= 4.9 while reading the JSBACH input).
+
+stdcpp_libs='-lstdc++'
+
+mpi_root=$(dirname $(dirname $(which mpifort)))
+
+zlib_libs='-lz'
+
+hdf5_root=$HDF5ROOT
+hdf5_libs='-lhdf5_hl_fortran -lhdf5_fortran -lhdf5'
+
+netcdf_root=$NETCDFROOT
+netcdf_libs='-lnetcdf'
+
+netcdff_root=$NETCDFFROOT
+netcdff_libs='-lnetcdff'
+
+netlib_lapack_root=$NETLIBLAPACKROOT
+blas_lapack_libs='-llapack -lblas'
+
+fyaml_root="$LIBFYAMLROOT"
+fyaml_libs='-lfyaml'
+
+xml2_root=$XML2ROOT
+xml2_libs='-lxml2'
+
+################################################################################
+
+BUILD_ENV="export LD_LIBRARY_PATH=\"${hdf5_root}/lib:${netcdf_root}/lib:${netcdff_root}/lib:${netlib_lapack_root}/lib64:${fyaml_root}/lib:${xml2_root}/lib:\${LD_LIBRARY_PATH}\"; export PATH=\"${hdf5_root}/bin:\${PATH}\";"
+
+arch='-march=x86-64-v3 -mtune=sapphirerapids'
+
+CC="${mpi_root}/bin/mpicc"
+# -O2 in the base flags: ESM-Tools passes ICON_BUNDLED_[CF|FC]FLAGS=" -fpic" to this
+# wrapper (overriding the values below), and gcc defaults to -O0 (ifx/icx: -O2).
+# ICON_[CF|FC]FLAGS come later on the command line, so -O3 wins for ICON itself.
+CFLAGS="${arch} -O2 -g -gdwarf-4 -mpc64"
+ICON_CFLAGS='-O3'
+ICON_BUNDLED_CFLAGS='-O2'
+
+CXX="${mpi_root}/bin/mpicxx"
+CXXFLAGS="${arch} -g -gdwarf-4 -O2"
+
+CPPFLAGS="-I${hdf5_root}/include -I${netcdf_root}/include -I${fyaml_root}/include -I${xml2_root}/include/libxml2"
+
+FC="${mpi_root}/bin/mpifort"
+FCFLAGS="-I${hdf5_root}/include -I${netcdff_root}/include ${arch} -O2 -g -fbacktrace -fmodule-private -fimplicit-none -fmax-identifier-length=63 -fall-intrinsics"
+ICON_FCFLAGS='-O3 -std=f2008 -DDO_NOT_COMBINE_PUT_AND_NOCHECK'
+ICON_BUNDLED_FCFLAGS='-O2'
+ICON_ECRAD_FCFLAGS='-O2 -fallow-invalid-boz'
+
+ICON_OCEAN_FCFLAGS='-O3 -fno-tree-loop-vectorize -std=f2008'
+ICON_OCEAN_PATH='src/hamocc:src/ocean:src/sea_ice'
+
+LDFLAGS="-L${hdf5_root}/lib -L${netcdf_root}/lib -L${netcdff_root}/lib -L${netlib_lapack_root}/lib64 -L${fyaml_root}/lib -L${xml2_root}/lib -Wl,-rpath,${fyaml_root}/lib -Wl,-rpath,${netlib_lapack_root}/lib64 -Wl,-rpath,${netcdf_root}/lib -Wl,-rpath,${netcdff_root}/lib -Wl,-rpath,${hdf5_root}/lib -Wl,--disable-new-dtags -Wl,--as-needed"
+LIBS="${xml2_libs} ${fyaml_libs} ${blas_lapack_libs} ${netcdff_libs} ${netcdf_libs} ${hdf5_libs} ${zlib_libs} ${stdcpp_libs}"
+
+MPI_LAUNCH="${mpi_root}/bin/mpiexec"
+
+EXTRA_CONFIG_ARGS="\
+--enable-art \
+--enable-bundled-python=mtime \
+--enable-comin \
+--enable-ecrad \
+--enable-fcgroup-OCEAN \
+--enable-loop-exchange \
+--enable-quincy \
+--enable-vectorized-lrtm \
+--enable-waves \
+--enable-yaxt \
+--disable-mpi-checks \
+"
+
+################################################################################
+
+"${icon_dir}/configure" \
+BUILD_ENV="${BUILD_ENV}" \
+CC="${CC}" \
+CFLAGS="${CFLAGS}" \
+CPPFLAGS="${CPPFLAGS}" \
+CXX="${CXX}" \
+CXXFLAGS="${CXXFLAGS}" \
+FC="${FC}" \
+FCFLAGS="${FCFLAGS}" \
+ICON_BUNDLED_CFLAGS="${ICON_BUNDLED_CFLAGS}" \
+ICON_CFLAGS="${ICON_CFLAGS}" \
+ICON_ECRAD_FCFLAGS="${ICON_ECRAD_FCFLAGS}" \
+ICON_BUNDLED_FCFLAGS="${ICON_BUNDLED_FCFLAGS}" \
+ICON_FCFLAGS="${ICON_FCFLAGS}" \
+ICON_OCEAN_FCFLAGS="${ICON_OCEAN_FCFLAGS}" \
+ICON_OCEAN_PATH="${ICON_OCEAN_PATH}" \
+LDFLAGS="${LDFLAGS}" \
+LIBS="${LIBS}" \
+MPI_LAUNCH="${MPI_LAUNCH}" \
+${EXTRA_CONFIG_ARGS} \
+"$@"
+
+# Support variants of --help even from this configure wrapper:
+for arg in "$@"; do
+  case $arg in
+    -help | --help | --hel | --he | -h | -help=r* | --help=r* | --hel=r* | --he=r* | -hr* | -help=s* | --help=s* | --hel=s* | --he=s* | -hs*)
+      test -n "${EXTRA_CONFIG_ARGS}" && echo '' && echo "This wrapper script ('$0') calls the configure script with the following extra arguments, which might override the default values listed above: ${EXTRA_CONFIG_ARGS}"
+      exit 0 ;;
+  esac
+done
+
+# Copy runscript-related files when building out-of-source:
+if test $(pwd) != $(cd "${icon_dir}"; pwd); then
+  echo "Copying runscript input files from the source directory..."
+  rsync -uavz ${icon_dir}/run . --exclude='*.in' --exclude='.*' --exclude='standard_*' --exclude=mkexp
+  ln -sf -t run/ ${icon_dir}/run/{standard_*,mkexp}
+  for dir in \
+    'externals/art/runctrl_examples' \
+    'externals/ecrad/data' \
+    'externals/jsbach/data'
+  do
+    src="${icon_dir}/${dir}"
+    test -d "${src}" && mkdir -p "${dir}" && rsync -uavz "${src}/" "${dir}"
+  done
+  rsync -uavz ${icon_dir}/make_runscripts .
+  rsync -uavz ${icon_dir}/scripts .
+  ln -sf ${icon_dir}/data
+  ln -sf ${icon_dir}/vertical_coord_tables
+fi

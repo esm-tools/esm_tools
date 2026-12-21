@@ -37,6 +37,7 @@ general:
         available_versions:
                 - 'cy43'
                 - 'cy48'
+                - 'v3.5.2-cc'
         choose_version:
           cy43:
             couplings:
@@ -44,6 +45,16 @@ general:
           cy48:
             couplings:
               - oifs-48r1+amip-v1
+          # Atmosphere-only twin of awiesm3 v3.5.2-cc (cc-LR): the same OpenIFS (TCO95L91 with
+          # the CORE3 land-sea mask and the v3.5 LR tuning), LPJ-GUESS, OASIS and XIOS, with
+          # prescribed SST and sea ice in place of FESOM.
+          v3.5.2-cc:
+            couplings:
+              - oifsamip_v3.5.2-cc
+            # reads the v3.5 OpenIFS tuning of awiesm3 (awiesm3/oifs_tco95_tuning.yaml)
+            major_version: v3.5
+            add_include_models:
+              - lpj_guess
 
         version: "cy48"
         scenario: "piControl"
@@ -79,6 +90,19 @@ general:
                         further_reading:
                                 - oifs/oifs48.env.yaml
                                 - xios/xios.env.yaml
+                "v3.5.2-cc":
+                        further_reading:
+                                - oifs/oifs48.env.yaml
+                                - xios/xios.env.yaml
+                                - awiesm3/oifs_tco95_tuning.yaml
+
+        # CMIP7 experiments of the v3.5.2-cc twin, forcing of all components: amip (observed
+        # SST and sea ice, historical forcing), piClim-control (the parent piControl's SST and
+        # sea-ice climatology, 1850 forcing), piClim-4xCO2 (as piClim-control with 4 x the 1850
+        # CO2) and piClim-anthro (as piClim-control with the anthropogenic forcing of 2021).
+        # The SST and sea-ice files of the piClim runs belong to the parent and are set in the
+        # runscript.
+        cmip_experiment: ""
 
 
 
@@ -156,7 +180,82 @@ oifs:
                                         NAEPHY:
                                                 LECURR: ".false."
                                                 #NALBEDOSCHEME: 3
+                "v3.5.2-cc":
+                        version: "48r1"
+                        # Built and run as the OpenIFS of awiesm3 v3.5 (awiesm3.yaml,
+                        # choose_general.major_version v3.5); the LR tuning comes from
+                        # awiesm3/oifs_tco95_tuning.yaml (general.further_reading).
+                        with_xios: true
+                        build_type: 'release'
+                        comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16
+                            --openifs-only --without-double-precision --with-cplng2 --with-oifs-xios
+                            --build-type=${build_type} --install;
+                            git config core.fileMode false; mv install/bin/ifsMASTER.SP install/bin/OpenIFS"
+                        append_icmcl: ""
+                        namelist_dir: ${general.esm_namelist_dir}/oifs/${version}/awicm3/v3.5
+                        wam: true
+                        # The land-sea mask of the coupled cc-LR (FESOM CORE3). Its restarts, the
+                        # OASIS masks (TCO95-AMIP-CORE3) and the LPJ-GUESS land cells all follow it.
+                        ICMGG_INIT_name: "_CORE3_v2"
+                        # Differences to the coupled namelist: no ocean coupling (no currents,
+                        # ice thickness, ice temperature or albedo from FESOM), SST and sea-ice
+                        # fraction from the AMIP reader instead.
+                        add_namelist_changes:
+                                fort.4:
+                                        NAMCT0:
+                                                LXIOS: true
+                                        NAMECECFG:
+                                                ECE_CPL_NEMO_LIM: false
+                                                ECE_CPL_FESOM_FESIM: false
+                                                ECE_CPL_AMIP: true
+                                                ECE_CPL_LPJG: true
+                                        NAMMCC:
+                                                LNEMOLIMCUR: false
+                                                LNEMOLIMTEMP: false
+                                                LNEMOLIMTHK: false
+                                                LNEMOSICOUP: false
+                                        NAEPHY:
+                                                LECURR: false
+                                                LRDALB: false
+                                        NAMCLDP:
+                                                RVICE: 0.16
+                        atm_veg_fields: [LAILVeg, LAIHVeg, FracLVeg, FracHVeg, TypeHVeg, TypeLVeg, T2MVeg,
+                            TPVeg, SDVeg, SDensVeg, SoilTVeg.L001, SoilTVeg.L002, SoilTVeg.L003, SoilTVeg.L004,
+                            SoilMVeg.L001, SoilMVeg.L002, SoilMVeg.L003, SoilMVeg.L004, SSRVeg, SLRVeg,
+                            SHUMVeg, PRESVeg, WSPDVeg, TMINVeg, TMAXVeg, XCO2Veg, FCO2NAT, FCO2ANT, FCO2NPP]
+                        add_coupling_fields:
+                                "[[atm_veg_fields-->FIELD]]":
+                                        grid: atma
 
+        # general.cmip_experiment: scenario of the forcing (oifs48.cmip.yaml) and the
+        # stratospheric aerosol. The piClim runs take the background climatology, as the
+        # coupled piControl, abrupt-4xCO2 and 1pctCO2 do; amip takes the historical record,
+        # as the coupled historical does.
+        choose_general.cmip_experiment:
+                amip:
+                        scenario: historical
+                        add_add_add_add_namelist_changes:
+                                fort.4:
+                                        NAERAD:
+                                                LCMIP_STRATAER_BCKGD: false
+                piClim-control:
+                        scenario: piControl
+                        add_add_add_add_namelist_changes:
+                                fort.4:
+                                        NAERAD:
+                                                LCMIP_STRATAER_BCKGD: true
+                piClim-4xCO2:
+                        scenario: abrupt4xCO2
+                        add_add_add_add_namelist_changes:
+                                fort.4:
+                                        NAERAD:
+                                                LCMIP_STRATAER_BCKGD: true
+                piClim-anthro:
+                        scenario: piClim-anthro
+                        add_add_add_add_namelist_changes:
+                                fort.4:
+                                        NAERAD:
+                                                LCMIP_STRATAER_BCKGD: true
 
         # emission namelists of the v3.5 coupled setup
         co2_namelist_dir: ${general.esm_namelist_dir}/oifs/48r1/awicm3/v3.5
@@ -169,7 +268,7 @@ oifs:
             FCO2AIR.L021, FCO2AIR.L022, FCO2AIR.L023, FCO2AIR.L024, FCO2AIR.L025]
         choose_general.with_co2_tracer:
                 true:
-                        add_add_namelist_changes:
+                        add_add_add_add_add_add_add_namelist_changes:
                                 fort.4:
                                         NAMGFL:
                                                 NGHG: 1
@@ -288,6 +387,20 @@ amip:
         omp_num_threads: ${computer.partitions.compute.cores_per_node}
         time_step: 86400
 
+        choose_general.version:
+                "v3.5.2-cc":
+                        # PCMDI-AMIP 1.1.10 (tos, siconc), read by variable name. Runs with
+                        # their own SST and sea-ice files (piClim) set sst_file, sic_file and
+                        # FixYear in the runscript.
+                        mip: cmip7
+                        # The reader counts model time from StartYear, so it has to be the year
+                        # the leg starts: amip reads that year's data, and the leap years of
+                        # every run follow it.
+                        add_add_namelist_changes:
+                                namelist.amip:
+                                        NAMAMIP:
+                                                StartYear: "${start_date!syear}"
+
         coupling_fields:
                 "[[amip_fields_send-->FIELD]]":
                         grid: AMIP
@@ -299,6 +412,143 @@ amip:
                         ny: 180
                         oasis_grid_type: "LR"
 
+
+#########################################################################################
+
+# LPJ-GUESS of the v3.5.2-cc twin, as in awiesm3.yaml (lpj_guess, v3.5 and TCO95): the
+# coupled cc-LR restarts load only with the same land cells, soil map, peat map and LUH3
+# coastline override.
+lpj_guess:
+    choose_general.version:
+        "v3.5.2-cc":
+            # run-time name; the coupling builds 4.1.21
+            version: "4.1.2"
+            mip: cmip7
+            build_type: Release # Available options: Debug, Release
+            comp_command: "mkdir -p build; cd build; cmake .. -DOASIS=ON -DCMAKE_BUILD_TYPE=${build_type}; make -j8; cd .."
+            execution_command: ${executable} -parallel ${runscript_name}
+
+            monthly_output: true
+            daily_output: true
+            yearly_output: true
+
+            mygrid: ${oifs.resolution}
+            resolution: ${oifs.resolution}
+
+            veg_atm_fields: [GUE_LLAI, GUE_HLAI, GUE_FRAL, GUE_FRAH, GUE_TYPH, GUE_TYPL, T2M_LPJG,
+                TPRE_LPJ, SNOC_LPJ, SNOD_LPJ, ST1L_LPJ, ST2L_LPJ, ST3L_LPJ, ST4L_LPJ, SM1L_LPJ,
+                SM2L_LPJ, SM3L_LPJ, SM4L_LPJ, SWNR_LPJ, LWNR_LPJ, SHUM_LPJ, SPRE_LPJ, WSPD_LPJ,
+                TMIN_LPJ, TMAX_LPJ, GUE_CNPP, GUE_CANT, GUE_CNAT, CO2_LPJG]
+            coupling_fields:
+                "[[veg_atm_fields-->FIELD]]":
+                    grid: ${lpj_guess.selected_grid_name}
+            grids:
+                ${selected_grid_name}:
+                    name: ${selected_grid_name}
+                    nx: "${nx}"
+                    ny: "${ny}"
+                    oasis_grid_type: "D"
+                    oyac_grid_type: "LL"
+                    oyac_io_per_node: 4
+
+            # Peat capped at the smallest natural fraction LUH3 has in the cell over 0850-2024
+            peat_map: ${input_dir}/peat/${resolution}_peat_frac_Lund_corrected_0850-2024.txt
+            # Soil temperature from IFS; cells the LUH3 data never covers on the CORE3
+            # coastline are authorised as natural.
+            choose_resolution:
+                TCO95:
+                    add_config_sources:
+                        "guess_ins_[[proc_list-->PROC_NUM]]": ${namelist_dir}/guess.ins.useifssoiltemp1.j2
+                    file_luh3_natural_override: ${input_dir}/land_use/TCO95/luh3_natural_override_TCO95_CORE3.txt
+
+            nproc: 128
+            proc_list_entry: '[str(x) for x in range(1,${nproc}+1)]'
+            proc_list: $(( ${proc_list_entry} ))
+
+            # run_year: Chunk start year - used for restart file naming
+            run_year: ${start_date!syear}
+            # initial_year: Experiment start year - for continuous output years in spinup
+            initial_year: ${initial_date!syear}
+            run_month: 1
+            run_day: 1
+            runtime_seconds: "$(( ${next_date} - ${start_date} ))"
+            ndays_per_run: "$(( ${runtime_seconds} / 86400 ))"
+            # No CO2 tracer in OpenIFS: CO2 from co2_file (fixed_CO2 or the model year), as
+            # prescribed_co2 gives the coupled concentration-driven runs.
+            co2_coupling: 0
+            nyear_spinup: 1
+            freenyears: 0
+
+            config_sources:
+                tmp_yaml_file: ${namelist_dir}/lpjg_steps.yaml.j2
+                ins_files: ${namelist_dir}/*.ins
+                lpjg_output_ins: ${namelist_dir}/lpjg_default_cmip7_output.ins.j2
+                "all_ins_[[proc_list-->PROC_NUM]]": ${namelist_dir}/*.ins
+                "guess_ins_[[proc_list-->PROC_NUM]]": ${namelist_dir}/guess.ins.j2
+                "ecearth_ins_[[proc_list-->PROC_NUM]]": ${namelist_dir}/ecearth.ins.j2
+                "globsoil_ins_[[proc_list-->PROC_NUM]]": ${namelist_dir}/global_soiln.ins
+                "lpjg_output_ins_[[proc_list-->PROC_NUM]]": ${namelist_dir}/lpjg_default_cmip7_output.ins.j2
+                "tmp_yaml_file_[[proc_list-->PROC_NUM]]": ${namelist_dir}/lpjg_steps.yaml.j2
+                "mock_[[proc_list-->PROC_NUM]]": ${lpj_guess.input_dir}/dirmaker
+            config_in_work:
+                tmp_yaml_file: lpjg_steps.yaml
+                ins_files: /*.ins
+                lpjg_output_ins: lpjg_output.ins
+                "all_ins_[[proc_list-->PROC_NUM]]": runPROC_NUM/*.ins
+                "guess_ins_[[proc_list-->PROC_NUM]]": runPROC_NUM/guess.ins
+                "ecearth_ins_[[proc_list-->PROC_NUM]]": runPROC_NUM/ecearth.ins
+                "globsoil_ins_[[proc_list-->PROC_NUM]]": runPROC_NUM/global_soiln.ins
+                "lpjg_output_ins_[[proc_list-->PROC_NUM]]": runPROC_NUM/lpjg_output.ins
+                "tmp_yaml_file_[[proc_list-->PROC_NUM]]": runPROC_NUM/lpjg_steps.yaml
+                "mock_[[proc_list-->PROC_NUM]]": runPROC_NUM/output/stdo_stde.log
+
+            # The soil map of the coupled cc-LR (slt_<resolution>_CORE3), whose land cells
+            # the restart has
+            forcing_files:
+                soil_layer_type: soil_layer_type
+                CO2: CO2
+            forcing_sources:
+                soil_layer_type: ${lpj_guess.slt_dir}/slt_${lpj_guess.resolution}_CORE3.nc
+                CO2: ${lpj_guess.co2_source_file}
+                "soil_layer_type_[[proc_list-->PROC_NUM]]": ${lpj_guess.slt_dir}/slt_${lpj_guess.resolution}_CORE3.nc
+                "CO2_[[proc_list-->PROC_NUM]]": ${lpj_guess.co2_source_file}
+            forcing_in_work:
+                # Work directory files use old naming (slt_ATMO.nc) that LPJ-GUESS binary expects
+                soil_layer_type: slt_${mygrid}.nc
+                CO2: ${lpj_guess.co2_work_file}
+                "soil_layer_type_[[proc_list-->PROC_NUM]]": runPROC_NUM/slt_${mygrid}.nc
+                "CO2_[[proc_list-->PROC_NUM]]": runPROC_NUM/${lpj_guess.co2_work_file}
+
+            # Create empty folders for landuse and fire in work
+            create_folders:
+                - ${work_dir}/landuse
+                - ${work_dir}/fire
+
+            # vegin.nc starts the OpenIFS <-> LPJ-GUESS exchange on the first leg. Branches
+            # take the parent's from the runscript.
+            choose_general.run_number:
+                1:
+                    input_sources:
+                        vegin: ${oasis3mct.input_dir}/vegin.nc
+                        "VegInit_[[proc_list-->PROC_NUM]]": ${oasis3mct.input_dir}/vegin.nc
+                    input_in_work:
+                        vegin: vegin.nc
+                        "VegInit_[[proc_list-->PROC_NUM]]": runPROC_NUM/vegin.nc
+
+    # general.cmip_experiment: CO2, land use and N deposition, 1850 or model year
+    choose_general.cmip_experiment:
+        amip:
+            scenario: historical
+        piClim-control:
+            scenario: piControl
+        # 4 x co2_file at 1850 (fourxCO2): the vegetation sees the 4 x CO2 too
+        piClim-4xCO2:
+            scenario: abrupt4xCO2
+        # 2021 land use, N deposition and CO2 from an 1850 state: the parent's restart is
+        # converted to the 2021 land use once, at the start of the first leg
+        piClim-anthro:
+            scenario: piClim-anthro
+            one_time_LU_transfer: true
 
 #########################################################################################
 
@@ -371,6 +621,62 @@ oasis3mct:
                         coupling_target_fields:
                                 rstos.nc:
                                         - 'A_SST:A_Ice_frac <--gauswgt_i-- AMIP_sst:AMIP_sic'
+                'v3.5.2-cc':
+                        mct_version: "5.0"
+                        # The TCO95-AMIP grids with the A096, R096 and TCO95-land masks of the
+                        # coupled cc-LR (CORE3), so that every OpenIFS sea point gets SST and
+                        # LPJ-GUESS has the land cells of its restart. The AMIP to A096 weights
+                        # depend on the A096 mask: OASIS builds them on the first leg and
+                        # oasis_rmp_rst_to_input copies them here.
+                        input_dir: ${pool_dir}/cy${oifs.version}/${oifs.resolution}-AMIP-CORE3/
+                        add_add_process_ordering:
+                                - lpj_guess
+                        # OpenIFS <-> LPJ-GUESS as in awiesm3 (v3.5): daily, lagged by one
+                        # time step of the sender
+                        a2v_lag: "${oifs.time_step}"
+                        v2a_lag: "${lpj_guess.time_step}"
+                        a2v_seq: 2
+                        v2a_seq: 2
+                        land_atmo_coupling_time_step: 86400
+                        add_add_coupling_directions:
+                                '${lpj_guess.selected_grid_name}->atma':
+                                        lag: ${v2a_lag}
+                                        seq: ${v2a_seq}
+                                        coupling_time_step: ${land_atmo_coupling_time_step}
+                                        lag_overwrite: true
+                                'atma->${lpj_guess.selected_grid_name}':
+                                        lag: ${a2v_lag}
+                                        seq: ${a2v_seq}
+                                        coupling_time_step: ${land_atmo_coupling_time_step}
+                                        lag_overwrite: true
+                        coupling_target_fields:
+                                rstos.nc:
+                                        - 'A_SST:A_Ice_frac <--gauswgt_i-- AMIP_sst:AMIP_sic'
+                                vegin.nc:
+                                        - 'LAILVeg:LAIHVeg:FracLVeg:FracHVeg:TypeLVeg:TypeHVeg <--loctrans_avg--
+                                          GUE_LLAI:GUE_HLAI:GUE_FRAL:GUE_FRAH:GUE_TYPL:GUE_TYPH'
+                                        - 'T2M_LPJG:TPRE_LPJ:SNOC_LPJ:SNOD_LPJ <--loctrans_avg-- T2MVeg:TPVeg:SDVeg:SDensVeg'
+                                        - 'ST1L_LPJ:ST2L_LPJ:ST3L_LPJ:ST4L_LPJ <--loctrans_avg-- SoilTVeg.L001:SoilTVeg.L002:SoilTVeg.L003:SoilTVeg.L004'
+                                        - 'SM1L_LPJ:SM2L_LPJ:SM3L_LPJ:SM4L_LPJ <--loctrans_avg-- SoilMVeg.L001:SoilMVeg.L002:SoilMVeg.L003:SoilMVeg.L004'
+                                        - 'SWNR_LPJ:LWNR_LPJ:SHUM_LPJ:SPRE_LPJ:WSPD_LPJ <--loctrans_avg--
+                                          SSRVeg:SLRVeg:SHUMVeg:PRESVeg:WSPDVeg'
+                                        - 'TMIN_LPJ <--loctrans_min-- TMINVeg'
+                                        - 'TMAX_LPJ <--loctrans_max-- TMAXVeg'
+                        # vegin.nc carries both directions (LOCTRANS with EXPOUT)
+                        merge_recv_restarts:
+                                - vegin.nc
+                        add_restart_in_files:
+                                vegin.nc: vegin.nc
+                        add_restart_in_in_work:
+                                vegin.nc: vegin.nc
+                        add_restart_in_sources:
+                                vegin.nc: vegin.nc
+                        add_restart_out_files:
+                                vegin.nc: vegin.nc
+                        add_restart_out_in_work:
+                                vegin.nc: vegin.nc
+                        add_restart_out_sources:
+                                vegin.nc: vegin.nc
 
         coupling_directions:
                 'AMIP->atma':
@@ -409,6 +715,19 @@ oasis3mct:
                                         nb_of_search_bins: 40
                                         normalization: destarea
                                         order: first
+                # OpenIFS <-> LPJ-GUESS: same grid, daily mean, minimum and maximum
+                loctrans_avg:
+                        time_transformation: average
+                        remapping:
+                                loctrans:
+                loctrans_min:
+                        time_transformation: t_min
+                        remapping:
+                                loctrans:
+                loctrans_max:
+                        time_transformation: t_max
+                        remapping:
+                                loctrans:
                 gauswgt_i:
                         time_transformation: instant
                         remapping:

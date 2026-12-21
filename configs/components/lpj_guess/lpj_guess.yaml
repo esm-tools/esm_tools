@@ -203,6 +203,15 @@ lpj_guess:
             branch: 4.1.20
             install_bins: build/guess
             executable: guess
+        # Release tag (4.1.20 plus 1340806), used by oifsamip v3.5.2-cc: the one-time land-use
+        # conversion of the restart (one_time_LU_transfer), which piClim-anthro needs to start
+        # 2021 land use from an 1850 state.
+        4.1.21:
+            runscript_name: run_coupled_4_1_2.ins
+            git-repository: https://git.smhi.se/jan.streffing/lpjg-4.1.git
+            branch: 4.1.21
+            install_bins: build/guess
+            executable: guess
 
 
     # Automatically select the source code for esm_master if the command is operating

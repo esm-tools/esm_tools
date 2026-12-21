@@ -74,6 +74,11 @@ lpj_guess:
             fixed_ndep: 1850
             fixed_LU: 1850
             onepcCO2: true
+        # piClim-anthro (RFMIP): CO2, N deposition and land use of the present day
+        "piClim-anthro":
+            fixed_CO2: 2021
+            fixed_ndep: 2021
+            fixed_LU: 2021
         # CMIP7 ScenarioMIP, 2022-2100: LUH3, N deposition and population density of the
         # scenario (TCO95 and TCO319). LPJ-GUESS takes the first year of the ndep file from
         # its time axis. It applies the transition of year Y-1 in year Y, so the transition

@@ -1,14 +1,28 @@
 #!/usr/bin/ksh
 
+# The ice domain registry has to be available to every function in this file,
+# not only to the entry point, so it is sourced here rather than inside a
+# function body.
+. ${FUNCTION_PATH}/../general/ice_domains.functions
+
+#
+# VILMA sees one global ice load, but it may be made up of any number of ice
+# domains. Each domain is regridded onto the VILMA grid on its own and the
+# domains are then reduced: ice thickness adds up, the mask is combined with
+# 'max' (each domain is 0 = land outside its own footprint).
+#
 function ice2vilma {
         echo "                =================================================================="
         echo "                 *** S T A R T I N G    ice2vilma *** "; echo
 
+        . ${FUNCTION_PATH}/../general/ice_domains.functions
+
         echo "                ICE_TO_VILMA=${ICE_TO_VILMA}"
 
         if [[ "x${ICE_TO_VILMA}" == "x1" ]]; then
-                read_names ice solidearth
-                iterative_coupling_ice_vilma_regrid
+                ice_domain_report
+                ice_domain_foreach iterative_coupling_ice_vilma_regrid
+                iterative_coupling_ice_vilma_reduce
                 iterative_coupling_ice_vilma_make_eislastfile
                 iterative_coupling_ice_vilma_make_dflag
                 iterative_coupling_ice_vilma_make_loadh
@@ -20,21 +34,55 @@ function ice2vilma {
         echo "                =================================================================="
 }
 
+## PER DOMAIN: bring one ice sheet onto the VILMA grid.
 function iterative_coupling_ice_vilma_regrid {
+        ice_domain_require_selected iterative_coupling_ice_vilma_regrid
+
+        # Variable names are written per domain by pism2solidearth.
+        read_names ice solidearth
+
+        # The thickness file of this domain. ${solidearth_ice_thickness_file}
+        # from the environment is the flat single domain fallback.
+        _i2v_thickness=${ICE_COUPLE_DIR}/ice_thickness.nc
+        if [ ! -f ${_i2v_thickness} ]; then
+                _i2v_thickness=${solidearth_ice_thickness_file}
+        fi
+        if [ ! -f ${_i2v_thickness} ]; then
+                echo "                -   domain ${ICE_DOMAIN}: no ice thickness file, skipped"
+                unset _i2v_thickness
+                return 0
+        fi
 
 # Regrid to vilma input grid
         cdo -s \
                 -remapcon,${VILMA_GRID_input} \
-                -setgrid,${COUPLE_DIR}/ice.griddes \
-                ${solidearth_ice_thickness_file} \
-                ${COUPLE_DIR}/tmp.nc
+                -setgrid,${ICE_COUPLE_DIR}/ice.griddes \
+                ${_i2v_thickness} \
+                ${ICE_COUPLE_DIR}/tmp.nc
 
 # Split for ice thickness and mask
-        ncks -v ${ice_thickness_name} ${COUPLE_DIR}/tmp.nc ${COUPLE_DIR}/tmp_${ice_thickness_name}.nc
-        ncks -v ${ice_mask_name},${ice_topography_name} ${COUPLE_DIR}/tmp.nc ${COUPLE_DIR}/tmp_${ice_mask_name}.nc        
+        ncks -O -v ${ice_thickness_name} ${ICE_COUPLE_DIR}/tmp.nc ${ICE_COUPLE_DIR}/tmp_${ice_thickness_name}.nc
+        ncks -O -v ${ice_mask_name},${ice_topography_name} ${ICE_COUPLE_DIR}/tmp.nc ${ICE_COUPLE_DIR}/tmp_${ice_mask_name}.nc
 
 # Clean up
-        rm ${COUPLE_DIR}/tmp.nc
+        rm ${ICE_COUPLE_DIR}/tmp.nc
+        unset _i2v_thickness
+}
+
+## GLOBAL: combine the ice domains into the single load VILMA is forced with.
+function iterative_coupling_ice_vilma_reduce {
+        # read_names again so that ${ice_thickness_name}/${ice_mask_name} are
+        # set outside the per-domain loop as well.
+        read_names ice solidearth
+
+        # Ice thickness is a load: contributions add up.
+        ice_domain_reduce tmp_${ice_thickness_name}.nc \
+                ${COUPLE_DIR}/tmp_${ice_thickness_name}.nc add
+        # The mask carries VILMA's category codes, and 0 (= land) is the
+        # neutral element outside a domain, so 'max' picks the domain that
+        # actually covers a cell.
+        ice_domain_reduce tmp_${ice_mask_name}.nc \
+                ${COUPLE_DIR}/tmp_${ice_mask_name}.nc max
 }
 
 function iterative_coupling_ice_vilma_make_eislastfile {

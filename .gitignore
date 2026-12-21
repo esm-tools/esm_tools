@@ -85,6 +85,8 @@ instance/
 
 # Sphinx documentation
 docs/_build/
+# build output of couplings/utils/install_jsbach_init_file.sh (Fortran modules)
+couplings/utils/_build/
 docs/api/
 docs/API.rst
 docs/Supported_Models.rst

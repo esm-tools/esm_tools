@@ -124,10 +124,16 @@ jsbach:
                                     namelist_dir: "${general.esm_namelist_dir}/jsbach/${version}/${echam.scenario_type}/no_dynveg"
                                     jsbachnc_file_ending: "${no_dynveg_file_ending}"
                                     dynveg: "_no-dynveg"
+                    # JSBACH init file: the scenario's (jsbach_init_scenario), or from the 2nd
+                    # chunk of an iterative coupling the coupled one (jsbach_ismc). Set here and
+                    # overridden by one choose only: two sibling chooses setting the key
+                    # 'jsbach' stop the parser with a choose conflict.
+                    jsbach_init_source: ${jsbach_init_scenario}
                     choose_echam.scenario:
                             PI-CTRL:
                                     add_input_files:
-                                            jsbach: jsbach_1850
+                                            jsbach: ${jsbach_init_source}
+                                    jsbach_init_scenario: jsbach_1850
                                     forcing_files:
                                             LU: LU_1850
                                             LU_trans: LU_trans_none
@@ -138,7 +144,8 @@ jsbach:
 
                             1850:
                                     add_input_files:
-                                            jsbach: jsbach_1850
+                                            jsbach: ${jsbach_init_source}
+                                    jsbach_init_scenario: jsbach_1850
                                     forcing_files:
                                             LU: LU_1850
                                             LU_trans: LU_trans_none
@@ -149,7 +156,8 @@ jsbach:
 
                             PALEO:
                                     add_input_files:
-                                            jsbach: jsbach_1850
+                                            jsbach: ${jsbach_init_source}
+                                    jsbach_init_scenario: jsbach_1850
                                     forcing_files:
                                             LU: LU_1850
                                             LU_trans: LU_trans_none
@@ -161,7 +169,8 @@ jsbach:
 
                             4CO2:
                                     add_input_files:
-                                            jsbach: jsbach_1850
+                                            jsbach: ${jsbach_init_source}
+                                    jsbach_init_scenario: jsbach_1850
                                     forcing_files:
                                             LU: LU_1850
                                             LU_trans: LU_trans_none
@@ -172,7 +181,8 @@ jsbach:
 
                             1percCO2:
                                     add_input_files:
-                                            jsbach: jsbach_1850
+                                            jsbach: ${jsbach_init_source}
+                                    jsbach_init_scenario: jsbach_1850
                                     forcing_files:
                                             LU: LU_1850
                                             LU_trans: LU_trans_none
@@ -183,7 +193,8 @@ jsbach:
 
                             HIST:
                                     add_input_files:
-                                            jsbach: jsbach_1850
+                                            jsbach: ${jsbach_init_source}
+                                    jsbach_init_scenario: jsbach_1850
                                     forcing_files:
                                             LU: LU_HIST
                                             LU_trans: LU_trans_hist
@@ -195,7 +206,8 @@ jsbach:
 
                             1950:
                                     add_input_files:
-                                            jsbach: jsbach_1976
+                                            jsbach: ${jsbach_init_source}
+                                    jsbach_init_scenario: jsbach_1976
                                     forcing_files:
                                             LU: LU_1950
                                             LU_trans: LU_trans_none
@@ -232,8 +244,7 @@ jsbach:
                                             1:
                                                     from_chunk_number_choose: <NOT_SPECIFIED>
                                             "*":
-                                                    add_input_files:
-                                                            jsbach: jsbach_ismc
+                                                    jsbach_init_source: jsbach_ismc
                             "*":
                                     from_iterative_coupling_choose: <NOT_SPECIFIED>
 

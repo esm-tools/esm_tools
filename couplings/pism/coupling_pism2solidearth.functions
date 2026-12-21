@@ -4,6 +4,11 @@ function pism2solidearth {
         echo "                =================================================================="
         echo "                 *** S T A R T I N G    pism2solidearth *** "; echo
 
+        . ${FUNCTION_PATH}/../general/ice_domains.functions
+        # One component, one ice domain. Everything below writes into that
+        # domain's couple sub directory; ice2vilma reduces the domains.
+        ice_domain_select "${ICE_DOMAIN:-.}"
+
 
         echo "                PISM_TO_SOLID_EARTH=${PISM_TO_SOLID_EARTH}"
 
@@ -26,33 +31,33 @@ function iterative_coupling_pism_solidearth_make_forcing {
 }
 
 function iterative_coupling_pism_solidearth_write_names {
-        : > ${COUPLE_DIR}/ice_names_for_solidearth.dat
+        : > ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
         ICE_THICKNESS_VARNAME_pism=thk
         MASK_VARNAME_pism=mask
         TOPOGRAPHY_VARNAME_pism=topg
-        echo "ice_thickness_name=$ICE_THICKNESS_VARNAME_pism" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "ice_mask_name=${MASK_VARNAME_pism}" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "ice_topography_name=${TOPOGRAPHY_VARNAME_pism}" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "RUN_NUMBER_ice=${RUN_NUMBER_pism}" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "CURRENT_YEAR_ice=${CURRENT_YEAR_pism}" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "END_YEAR_ice=${END_YEAR_pism}" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "VALUE_LAND_ice=0" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "VALUE_GROUNDED_ice=2" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "VALUE_FLOATING_ice=3" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
-        echo "VALUE_OCEAN_ice=4" >> ${COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "ice_thickness_name=$ICE_THICKNESS_VARNAME_pism" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "ice_mask_name=${MASK_VARNAME_pism}" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "ice_topography_name=${TOPOGRAPHY_VARNAME_pism}" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "RUN_NUMBER_ice=${RUN_NUMBER_pism}" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "CURRENT_YEAR_ice=${CURRENT_YEAR_pism}" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "END_YEAR_ice=${END_YEAR_pism}" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "VALUE_LAND_ice=0" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "VALUE_GROUNDED_ice=2" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "VALUE_FLOATING_ice=3" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
+        echo "VALUE_OCEAN_ice=4" >> ${ICE_COUPLE_DIR}/ice_names_for_solidearth.dat
 }
 
 function iterative_coupling_pism_solidearth_write_grid {
-        if [ ! -f ${COUPLE_DIR}/ice.griddes ]; then
+        if [ ! -f ${ICE_COUPLE_DIR}/ice.griddes ]; then
 
                 cp ${POOL_DIR_pism}/grids/${DOMAIN_pism}/${EXE_pism}_${DOMAIN_pism}_${RES_pism}.griddes \
-                      ${COUPLE_DIR}/ice.griddes  
+                      ${ICE_COUPLE_DIR}/ice.griddes  
         fi
 }
 
 function pism_solidearth_initialize_ice_thickness_file {
         if [ "x${RUN_NUMBER_pism}" == "x1" ]; then
-                solidearth_ice_thickness_file=${COUPLE_DIR}/ice_thickness.nc 
+                solidearth_ice_thickness_file=${ICE_COUPLE_DIR}/ice_thickness.nc 
 
                 # Three different options, user HAS to make a choice, see runscript
                 case $pism_solidearth_initialize_method in
@@ -68,11 +73,11 @@ function pism_solidearth_initialize_ice_thickness_file {
                                         selvar,${ICE_THICKNESS_VARNAME_pism},${TOPOGRAPHY_VARNAME_pism} \
                                         -select,timestep=-1 \
                                         ${pism_solidearth_initialize_dummyrun_file} \
-                                        ${COUPLE_DIR}/regrid-tmp.nc
+                                        ${ICE_COUPLE_DIR}/regrid-tmp.nc
 
                                 # Create dummy mask with missing values, this mask is not used
-                                ncap2 -s 'mask=byte((thk*0)-127)' ${COUPLE_DIR}/regrid-tmp.nc ${solidearth_ice_thickness_file}
-                                rm ${COUPLE_DIR}/regrid-tmp.nc 
+                                ncap2 -s 'mask=byte((thk*0)-127)' ${ICE_COUPLE_DIR}/regrid-tmp.nc ${solidearth_ice_thickness_file}
+                                rm ${ICE_COUPLE_DIR}/regrid-tmp.nc 
                         fi 
                     ;;
                     "regrid")
@@ -80,17 +85,17 @@ function pism_solidearth_initialize_ice_thickness_file {
                         echo "                The initialization method for the pism-solid earth coupling is regrid."
                         echo "                The PISM input file, regridding to output shape, will be taken as initial condition for the ice thickness."
 
-                        INPUT_GRID_pism=${INPUT_GRID_pism:-${COUPLE_DIR}/ice.griddes}
+                        INPUT_GRID_pism=${INPUT_GRID_pism:-${ICE_COUPLE_DIR}/ice.griddes}
 
                                 cdo -s \
-                                        remapcon,${COUPLE_DIR}/ice.griddes \
+                                        remapcon,${ICE_COUPLE_DIR}/ice.griddes \
                                         -selvar,${ICE_THICKNESS_VARNAME_pism},${TOPOGRAPHY_VARNAME_pism}  \
                                         -setgrid,${INPUT_GRID_pism} \
-                                        ${INPUT_FILE_pism} ${COUPLE_DIR}/regrid-tmp.nc 
+                                        ${INPUT_FILE_pism} ${ICE_COUPLE_DIR}/regrid-tmp.nc 
 
                                 # Create dummy mask with missing values, this mask is not used
-                                ncap2 -s 'mask=byte((thk*0)-127)' ${COUPLE_DIR}/regrid-tmp.nc ${solidearth_ice_thickness_file}
-                                rm ${COUPLE_DIR}/regrid-tmp.nc                                        
+                                ncap2 -s 'mask=byte((thk*0)-127)' ${ICE_COUPLE_DIR}/regrid-tmp.nc ${solidearth_ice_thickness_file}
+                                rm ${ICE_COUPLE_DIR}/regrid-tmp.nc                                        
                     ;;
                     "first_timestep")
                         echo " "
@@ -119,27 +124,27 @@ function pism_solidearth_initialize_ice_thickness_file {
 }
 
 function pism_solidearth_append_ice_thickness_file {
-                solidearth_ice_thickness_file=${COUPLE_DIR}/ice_thickness.nc
+                solidearth_ice_thickness_file=${ICE_COUPLE_DIR}/ice_thickness.nc
 
         cdo -s \
                 selvar,${ICE_THICKNESS_VARNAME_pism},${MASK_VARNAME_pism},${TOPOGRAPHY_VARNAME_pism}  \
                 -select,timestep=-1 \
                 ${DATA_DIR_pism}/latest_ex_file_pism.nc \
-                ${COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc
+                ${ICE_COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc
 
-        ncap2 -s "time=${END_YEAR_pism}" ${COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc -A ${COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc
+        ncap2 -s "time=${END_YEAR_pism}" ${ICE_COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc -A ${ICE_COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc
 
-        ncrcat -A ${solidearth_ice_thickness_file} ${COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc ${solidearth_ice_thickness_file}
+        ncrcat -A ${solidearth_ice_thickness_file} ${ICE_COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc ${solidearth_ice_thickness_file}
 
         cdo -s -O \
                 shifttime,${YR0_INI_pism}year \
                 -settaxis,0-1-1,00:00,${NYEAR_pism_standalone}year \
-                ${solidearth_ice_thickness_file} ${COUPLE_DIR}/tmp_ice_thickness.nc 
+                ${solidearth_ice_thickness_file} ${ICE_COUPLE_DIR}/tmp_ice_thickness.nc 
 
-        mv ${COUPLE_DIR}/tmp_ice_thickness.nc ${solidearth_ice_thickness_file}
+        mv ${ICE_COUPLE_DIR}/tmp_ice_thickness.nc ${solidearth_ice_thickness_file}
 
 # clean up
-        rm ${COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc
+        rm ${ICE_COUPLE_DIR}/ofile_${RUN_NUMBER_pism}.nc
 
 }
 

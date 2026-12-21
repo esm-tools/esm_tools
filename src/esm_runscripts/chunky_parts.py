@@ -433,25 +433,32 @@ def _is_last_run_in_chunk(config):
     return config
 
 
+def _gen_set(config, key, val):
+    """Set config["general"][key], keeping provenance when config["general"]
+    is a provenance dict.
+
+    In the prepare recipe config["general"] can be a plain dict, which has no
+    super_setitem (AttributeError in check mode and in every iterative
+    coupling); plain assignment is then the same thing.
+    """
+    setter = getattr(config["general"], "super_setitem", None)
+    if callable(setter):
+        setter(key, val)
+    else:
+        config["general"][key] = val
+
+
 def _find_next_model_to_run(config):
     if config["general"]["last_run_in_chunk"]:
-        config["general"].super_setitem(
-            "next_setup_name", config["general"]["model_named_queue"][0]
-        )
+        _gen_set(config, "next_setup_name", config["general"]["model_named_queue"][0])
     else:
-        config["general"].super_setitem(
-            "next_setup_name", config["general"]["setup_name"]
-        )
+        _gen_set(config, "next_setup_name", config["general"]["setup_name"])
     return config
 
 
 def _find_next_chunk_number(config):
     if config["general"]["last_run_in_chunk"]:
-        config["general"].super_setitem(
-            "next_chunk_number", config["general"]["chunk_number"] + 1
-        )
+        _gen_set(config, "next_chunk_number", config["general"]["chunk_number"] + 1)
     else:
-        config["general"].super_setitem(
-            "next_chunk_number", config["general"]["chunk_number"]
-        )
+        _gen_set(config, "next_chunk_number", config["general"]["chunk_number"])
     return config

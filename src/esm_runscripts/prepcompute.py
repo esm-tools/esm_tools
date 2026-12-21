@@ -1,9 +1,12 @@
+import math
 import os
 import stat
 import subprocess
 import time
 
 from loguru import logger
+
+from esm_tools import user_error
 
 from .batch_system import batch_system
 from .filelists import copy_files, log_used_files
@@ -178,27 +181,57 @@ def modify_namelists(config):
 
 
 def wait_for_iterative_coupling(config):
-    count_max = 90
+    """
+    Waits until the coupling of another model has produced the files this run
+    needs (``general.files_to_wait_for``, relative to the experiment's couple
+    directory) before any file is copied into the run.
+
+    The couple-in of an iterative coupling runs next to ``prepcompute`` and
+    edits restarts in place; it removes its products first and writes them
+    again when its edits are done, so their presence is the signal that the
+    restarts are ready. A file that is still missing after
+    ``general.files_to_wait_for_timeout`` seconds (default 900, counted per
+    file) stops the run instead of letting it copy half-edited restarts.
+    """
+    poll_seconds = 10
     if (
         config["general"].get("iterative_coupling", False)
         and config["general"]["chunk_number"] > 1
     ):
         logger.debug("Waiting for iterative coupling...")
-        if "files_to_wait_for" in config["general"]:
-            for file_base in config["general"].get("files_to_wait_for"):
-                counter = 0
-                file = os.path.join(
-                    config["general"]["experiment_couple_dir"], file_base
-                )
-                while counter < count_max:
-                    counter = counter + 1
-                    if os.path.isfile(file):
-                        logger.info(f"File found: {file}")
-                        break
-                    else:
-                        logger.info(f"Waiting for file: {file}")
-                        logger.info("Sleep for 10 seconds...")
-                        time.sleep(10)
+        files = config["general"].get("files_to_wait_for") or []
+        raw_timeout = config["general"].get("files_to_wait_for_timeout", 900)
+        try:
+            timeout = float(raw_timeout)
+        except (TypeError, ValueError):
+            timeout = -1.0
+        if isinstance(raw_timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+            user_error(
+                "files_to_wait_for_timeout",
+                "``general.files_to_wait_for_timeout`` must be a positive, finite "
+                f"number of seconds, not ``{raw_timeout}``.",
+            )
+        for file_base in files:
+            file = os.path.join(config["general"]["experiment_couple_dir"], file_base)
+            start = time.monotonic()
+            while not os.path.isfile(file):
+                if time.monotonic() - start >= timeout:
+                    user_error(
+                        "files_to_wait_for",
+                        f"``{file}`` did not appear within {timeout:g} s, so nothing was "
+                        "copied into the run. Either the coupling that writes it is still "
+                        "running or has failed (check the couple_in log; wait until the "
+                        "couple_in has finished before you resubmit, so that two do not "
+                        "edit the same restarts; on a slow file system raise "
+                        "``general.files_to_wait_for_timeout``), or the file is listed in "
+                        "``general.files_to_wait_for`` but the coupling does not write it "
+                        "with your settings (e.g. ``latest_target_orography.nc`` without "
+                        "the orography update); then remove it from the list.",
+                    )
+                logger.info(f"Waiting for file: {file}")
+                logger.info(f"Sleep for {poll_seconds} seconds...")
+                time.sleep(poll_seconds)
+            logger.info(f"File found: {file}")
 
     return config
 

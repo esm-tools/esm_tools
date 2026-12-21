@@ -463,6 +463,26 @@ Not in the yaml — export them in the environment if you need them:
   may contain a space.
 * `files_to_wait_for` on the ice side carries the domain prefix; on the ESM side
   it does not (those files are global).
+* `files_to_wait_for` is what keeps `prepcompute` from copying restarts that the
+  couple-in is still editing. `ice2echam` removes its `latest_*` products when it
+  starts and writes them again after its restart edits; `prepcompute` waits for
+  every listed file before it copies anything. A file still missing after
+  `general.files_to_wait_for_timeout` seconds (default 900, per file) stops the
+  job with an error naming it; nothing is copied. Raise the timeout on a slow
+  file system. (Before 2026-12-21 the wait gave up silently after 15 minutes and
+  copied whatever was there.)
+  List only files your settings produce, or every coupling stops:
+
+  | file | written only with |
+  |---|---|
+  | `latest_target_orography.nc` | `echam.update_ice_orography` (default on) |
+  | `latest_jsbach_restart_file.nc`, `latest_veg_restart_file.nc` | `echam.update_glacial_mask` (default on) |
+  | `latest_gfw_atmo.nc` | `echam.update_land_runoff` (default on) |
+  | `landice_yearly_mass_loss.out` | at least one ice domain delivering a discharge field (`ice2fesom`) |
+
+  `landice_yearly_mass_loss.out` is not removed at the start of the couple-in
+  but only by `ice2fesom` just before it writes the new one, so until then the
+  wait can find last year's file.
 * If an ice domain does not deliver, `ice2echam` now names the missing files and
   stops with exit 72 instead of failing later inside `cdo`.
 * Set `PYTHONDONTWRITEBYTECODE` so the resubmission cannot fall over while

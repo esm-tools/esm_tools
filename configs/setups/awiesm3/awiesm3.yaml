@@ -144,7 +144,7 @@ general:
             add_include_models:
                 - ismm
 
-    # piControl, historical, abrupt-4xCO2 (concentration-driven), esm-piControl, esm-hist,
+    # piControl, historical, abrupt-4xCO2, 1pctCO2 (concentration-driven), esm-piControl, esm-hist,
     # esm-flat10, esm-flat10-zec, esm-flat10-cdr, esm-scen7-h, esm-scen7-vl (ScenarioMIP,
     # 2022-2100 from esm-hist): forcing of all components
     cmip_experiment: ""
@@ -154,6 +154,8 @@ general:
         historical:
             with_co2_concdriven: true
         abrupt-4xCO2:
+            with_co2_concdriven: true
+        1pctCO2:
             with_co2_concdriven: true
 
     # CMIP7 CO2 emissions into the OpenIFS tracer via the emissions reader (-cc only).
@@ -1197,6 +1199,13 @@ oifs:
                 fort.4:
                     NAERAD:
                         LCMIP_STRATAER_BCKGD: true
+        # the 1850 CO2 grows by 1 % per year (L1pctCO2) for radiation and ocean; everything else as piControl
+        1pctCO2:
+            scenario: 1pctCO2
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LCMIP_STRATAER_BCKGD: true
         # historical CO2 from ECE_CMIP_GHG for radiation and ocean (with_co2_concdriven)
         historical:
             scenario: historical
@@ -1469,6 +1478,9 @@ fesom:
             with_transit_tracers: true
             transit_anthro: true
         abrupt-4xCO2:
+            with_transit_tracers: true
+            transit_anthro: false
+        1pctCO2:
             with_transit_tracers: true
             transit_anthro: false
         esm-piControl:
@@ -2441,6 +2453,12 @@ lpj_guess:
         # 4 x co2_file at 1850 (fourxCO2)
         abrupt-4xCO2:
             scenario: abrupt4xCO2
+            fixed_CO2: 1850
+            fixed_ndep: 1850
+            fixed_LU: 1850
+        # co2_file at 1850 times 1.01 per year (onepcCO2)
+        1pctCO2:
+            scenario: 1pctCO2
             fixed_CO2: 1850
             fixed_ndep: 1850
             fixed_LU: 1850

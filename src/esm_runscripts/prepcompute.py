@@ -200,6 +200,9 @@ def wait_for_iterative_coupling(config):
     ):
         logger.debug("Waiting for iterative coupling...")
         files = config["general"].get("files_to_wait_for") or []
+        if isinstance(files, str):
+            # a single file name, not a list: not one file per letter
+            files = [files]
         raw_timeout = config["general"].get("files_to_wait_for_timeout", 900)
         try:
             timeout = float(raw_timeout)

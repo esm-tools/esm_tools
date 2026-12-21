@@ -122,6 +122,10 @@ computer:
             pool: ${computer.pool_dir}
             # This is default pool dir for FOCI and FOCI-OpenIFS
             focipool: ${computer.pool_dir}
+            # ICON-FESOM input (icon-xpp, FESOM2, YAC) is on the lustre-rzg project
+            # space, not in the (cold) ceph pool; used by icon.yaml, fesom-2.7.yaml
+            # and the icon-fesom setup on glogin
+            iconfesompool: "/mnt/lustre-rzg/projects/geomar/foci_input2/ICON-FESOM"
 
     pool_dir:  "/mnt/ceph-hdd/cold/shk00060/foci_input2"
 
@@ -231,6 +235,28 @@ computer:
              MPI_LIB: "\"$(mpiifort -show |sed -e 's/^[^ ]*//' -e 's/-[I][^ ]*//g')\""
              MKLROOT: /sw/rev/26.07/sapphirerapids_opx_almalinux10/linux-sapphirerapids/intel-oneapi-mkl-2025.3.1-ywb7xfjmxay2cgtuyzve7aolgkcukdnt/mkl/2025.3   
              LIBRARY_PATH: $MKLROOT/lib:$LIBRARY_PATH
+
+       # Intel oneAPI 2025.3 (ifx/icx) + Intel MPI 2021.17 on the P4 / AlmaLinux 10 nodes
+       # Used for ICON-FESOM (all libraries except libfyaml exist as modules)
+       intel2025_impi2021_p4:
+
+          # Use system modules
+          iolibraries: system_libs
+
+          # Here we load compiler and MPI
+          # netCDF etc is done later
+          add_module_actions:
+             - "load intel-oneapi-compilers/2025.3.2"
+             - "load intel-oneapi-mpi/2021.17.2-external-libfabric"
+
+          add_export_vars:
+             FC: mpiifx
+             F77: mpiifx
+             MPIFC: mpiifx
+             CC: mpiicx
+             CXX: mpiicpx
+             MPIROOT: "\"$(mpiifx -show | perl -lne 'm{ -I(.*?)/include } and print $1')\""
+             MPI_LIB: "\"$(mpiifx -show |sed -e 's/^[^ ]*//' -e 's/-[I][^ ]*//g')\""
 
        #
        # EMMY P3 / Rocky Linux 8.10 environments (roughly until end of 2026)
@@ -634,6 +660,31 @@ computer:
                         # For OASIS3-MCT5 from CERFACS
                         OASIS_NETCDF: $NETCDFROOT
                         OASIS_NETCDFF: $NETCDFFROOT
+
+                intel2025_impi2021_p4:
+                    add_module_actions:
+                        - "load hdf5/1.14.6"
+                        # ORDER MATTERS: eccodes/2.47.0 depends on netcdf-c/4.10.0 and swaps
+                        # it in, but netcdf-fortran/4.6.2 is built against netcdf-c/4.9.3
+                        # (hard-coded path in libnetcdff.so). Mixing both puts two libnetcdf
+                        # into one process. libeccodes itself does not link netcdf, so load
+                        # eccodes first and netcdf-c/4.9.3 + netcdf-fortran last.
+                        - "load eccodes/2.47.0"
+                        - "load netlib-lapack/3.12.1"
+                        - "load libxml2/2.15.3"
+                        - "load netcdf-c/4.9.3"
+                        - "load netcdf-fortran/4.6.2"
+
+                    add_export_vars:
+                        HDF5_ROOT: $HDF5_MODULE_INSTALL_PREFIX
+                        HDF5ROOT: $HDF5_ROOT
+                        NETCDF_DIR: $NETCDF_C_MODULE_INSTALL_PREFIX
+                        NETCDFROOT: $NETCDF_C_MODULE_INSTALL_PREFIX
+                        NETCDFFROOT: $NETCDF_FORTRAN_MODULE_INSTALL_PREFIX
+                        ECCODESROOT: $ECCODES_MODULE_INSTALL_PREFIX
+                        NETLIBLAPACKROOT: $NETLIB_LAPACK_MODULE_INSTALL_PREFIX
+                        XML2ROOT: $LIBXML2_MODULE_INSTALL_PREFIX
+                        LD_LIBRARY_PATH: $ECCODESROOT/lib64/:$NETCDFROOT/lib/:$NETCDFFROOT/lib/:$HDF5ROOT/lib/:$NETLIBLAPACKROOT/lib64/:$LD_LIBRARY_PATH
 
                 intel2025_impi2021:
                     add_module_actions:

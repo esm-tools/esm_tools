@@ -23,6 +23,24 @@ computer:
             # also depends on the ocean grid (icon.yaml hard-codes the CORE2 file)
             extpar_file: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
 
+        glogin:
+            # GWDG Emmy P4 (AlmaLinux 10), Intel oneAPI 2025.3 (ifx/icx)
+            compiler_mpi: intel2025_impi2021_p4
+            iolibraries: system_libs
+            add_export_vars:
+               # NETLIBLAPACKROOT and XML2ROOT come from the modules (glogin.yaml),
+               # libfyaml is not available as a module and was built by hand
+               LIBFYAMLROOT: "/mnt/lustre-rzg/projects/geomar/HPC_libraries/oneapi2025.3.2/libfyaml-0.9"
+               ICON_CONFIGURE_COMMAND: "${general.esm_configs_dir}/components/icon/glogin.intel"
+               FESOM_PATCH_DIR: "${general.esm_configs_dir}/components/fesom/patches"
+               ICON_PATCHES: "${general.icon_patches}"
+            # overwrite the standalone jsbach land input as it
+            # depends on the ocean grid in case of ICON-FESOM
+            jsbach_ic_dir: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx
+            jsbach_forcing_dir: ${jsbach_ic_dir}
+            # the extpar file must match the JSBACH files (same land-sea mask)
+            extpar_file: ${input_dir}/${icon.grid_id}-${fesom.resolution}/land/r00xx/icon_extpar4jsbach_${icon.grid_id}_20250306_tiles_jsb_cdnc.nc
+
         nesh:
             compiler_mpi: intel2023_ompi416_spack
             #compiler_mpi: intel2023_ompi415

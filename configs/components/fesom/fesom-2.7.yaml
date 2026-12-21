@@ -74,11 +74,16 @@ fesom:
         branch: "2.7.7"
         namelist_dir: "${esm_namelist_dir}/fesom2/2.7.7-yac/"
         # TODO: test on levante
+        # CVMix is fetched by FESOM's CMake (FetchContent). Compute nodes (e.g. on
+        # glogin) have no internet, so clone it into the source tree first (no-op
+        # if already there, e.g. pre-cloned on a login node) and point CMake at it.
         comp_command: 'FESOM_ROOT=$(pwd) ;
+            [ -d CVMix-src ] || git clone -b v1.0.0 https://github.com/CVMix/CVMix-src.git CVMix-src ;
             mkdir -p build; cd build;
             export yac_DIR=${icon.model_dir}/build/externals/yac ;
             cmake .. -DCMAKE_INSTALL_PREFIX=../
                   -DCMAKE_BUILD_TYPE=RelWithDebInfo
+                  -DFETCHCONTENT_SOURCE_DIR_CVMIX=$FESOM_ROOT/CVMix-src
                   -DUSE_YAC=ON
                   -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath,$LIBFYAMLROOT/lib -Wl,-rpath,$NETLIBLAPACKROOT/lib64";
             make install -j `nproc --all`'
@@ -122,6 +127,11 @@ fesom:
             pool_dir: "${computer.pool_directories.pool}/ICON-FESOM/"
             climate_data_dir: "${pool_dir}/FESOM2/INITIAL/phc3.0/"
             forcing_data_dir: "${pool_dir}/FESOM2/FORCING/" # not available on nesh yet
+            mesh_base_dir: "${pool_dir}/FESOM2/MESHES_FESOM2.1/"
+        glogin:
+            pool_dir: "${computer.pool_directories.iconfesompool}/"
+            climate_data_dir: "${pool_dir}/FESOM2/INITIAL/phc3.0/"
+            forcing_data_dir: "${pool_dir}/FESOM2/FORCING/" # not available on glogin
             mesh_base_dir: "${pool_dir}/FESOM2/MESHES_FESOM2.1/"
 
     setup_dir: "${model_dir}"

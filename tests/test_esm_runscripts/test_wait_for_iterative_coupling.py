@@ -115,3 +115,17 @@ def test_no_wait_in_first_chunk_or_without_coupling(tmp_path):
     _run(_config(tmp_path, ["missing.nc"], iterative_coupling=False), clock)
     _run(_config(tmp_path, None), clock)
     assert clock.sleeps == []
+
+
+def test_single_file_name_is_one_file(tmp_path):
+    target = tmp_path / "latest_gfw_atmo.nc"
+    clock = FakeClock(on_sleep=lambda n: n == 2 and target.write_text("x"))
+    _run(_config(tmp_path, "latest_gfw_atmo.nc"), clock)
+    assert clock.sleeps == [10, 10]
+
+
+def test_single_missing_file_name_names_the_file(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        _run(_config(tmp_path, "latest_gfw_atmo.nc"), FakeClock())
+    out = capsys.readouterr()
+    assert "latest_gfw_atmo.nc" in out.out + out.err

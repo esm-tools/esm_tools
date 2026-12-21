@@ -419,10 +419,11 @@ amip:
 # coupled cc-LR restarts load only with the same land cells, soil map, peat map and LUH3
 # coastline override.
 lpj_guess:
+    # Run-time name, as in awiesm3.yaml. Kept out of choose_general.version so that
+    # esm_master builds the version the coupling names (4.1.21).
+    version: "4.1.2"
     choose_general.version:
         "v3.5.2-cc":
-            # run-time name; the coupling builds 4.1.21
-            version: "4.1.2"
             mip: cmip7
             build_type: Release # Available options: Debug, Release
             comp_command: "mkdir -p build; cd build; cmake .. -DOASIS=ON -DCMAKE_BUILD_TYPE=${build_type}; make -j8; cd .."

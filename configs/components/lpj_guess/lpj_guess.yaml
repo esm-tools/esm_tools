@@ -203,7 +203,7 @@ lpj_guess:
             branch: 4.1.20
             install_bins: build/guess
             executable: guess
-        # Release tag (4.1.20 plus 1340806), used by oifsamip v3.5.2-cc: the one-time land-use
+        # Release tag, used by oifsamip v3.5.2-cc: 4.1.20 plus the one-time land-use
         # conversion of the restart (one_time_LU_transfer), which piClim-anthro needs to start
         # 2021 land use from an 1850 state.
         4.1.21:

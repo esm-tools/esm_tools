@@ -154,7 +154,7 @@ sea_level_write_vaf() {
 ## AWI-ESM SIDE, start of ice2echam. The option, and whether every domain's
 ## PISM gets what it reads (marker sea_level_coupling.mode from its couple_in).
 ice2sealevel_check_options() {
-        typeset _sc_d _sc_dir _sc_want _sc_bad=""
+        typeset _sc_d _sc_dir _sc_want _sc_bad="" _sc_unread=""
         SEA_LEVEL_COUPLING=${SEA_LEVEL_COUPLING:-none}
         if ! sea_level_check_mode "${SEA_LEVEL_COUPLING}"; then
                 echo " !!! general.sea_level_coupling must be none, global_mean or selen, not >>${SEA_LEVEL_COUPLING}<<"
@@ -169,7 +169,17 @@ ice2sealevel_check_options() {
                         none:*|global_mean:global_mean|global_mean:selen|selen:selen) ;;
                         *) _sc_bad="${_sc_bad} ${_sc_d}(${_sc_want})" ;;
                 esac
+                [ "x${SEA_LEVEL_COUPLING}" == "xselen" ] && [ "x${_sc_want}" != "xselen" ] \
+                        && _sc_unread="${_sc_unread} ${_sc_d}(${_sc_want})"
         done
+        # Not an error (the run is consistent), but SELEN costs a minute per
+        # coupling, and a forgotten sea_level_coupling on the PISM side would
+        # otherwise go unnoticed.
+        if [ -n "${_sc_unread}" ]; then
+                echo " ! general.sea_level_coupling is selen, but these ice domains do not read"
+                echo " ! SELEN's field (their sea_level_coupling):${_sc_unread}"
+                echo " ! If none of them should, set general.sea_level_coupling to global_mean or none."
+        fi
         if [ -n "${_sc_bad}" ]; then
                 echo " !!! These ice domains read a sea level this side does not compute"
                 echo " !!! (general.sea_level_coupling: ${SEA_LEVEL_COUPLING}):${_sc_bad}"

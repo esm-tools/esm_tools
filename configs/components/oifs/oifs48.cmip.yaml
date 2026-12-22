@@ -84,6 +84,24 @@ oifs:
                                 LCMIP_STRATAER_CMIP7: True
                                 LCMIP_STRATAER_BCKGD: False
                                 NCMIPFIXYR: '${spinup_year}'
+                # piClim-anthro (RFMIP): greenhouse gases, ozone and MACv2-SP aerosol held at the
+                # present day (NCMIPFIXYR), the natural forcing at 1850: solar
+                # (NCMIPFIXYR_SOLAR) and stratospheric aerosol (NCMIPFIXYR_STRATAER, which
+                # LCMIP_STRATAER_BCKGD replaces by the background climatology). Both need
+                # OpenIFS 48r1v10; an older binary stops at the NAMECECMIP read.
+                "piClim-anthro":
+                    spinup_year: 2021
+                    natural_forcing_year: 1850
+                    add_namelist_changes:
+                        fort.4:
+                            NAMECECMIP:
+                                NCMIPFIXYR: '${spinup_year}'
+                                NCMIPFIXYR_SOLAR: '${natural_forcing_year}'
+                                NCMIPFIXYR_STRATAER: '${natural_forcing_year}'
+                            NAERAD:
+                                LCMIP_STRATAER_CMIP7: True
+                                LCMIP_STRATAER_BCKGD: False
+                                NCMIPFIXYR: '${natural_forcing_year}'
                 "historical":
                     add_namelist_changes:
                         fort.4:

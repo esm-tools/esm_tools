@@ -1,0 +1,98 @@
+# AWI-ESM3 v3.5.2 cc-LR CMIP7 piClim-anthro: as piClim-control with the anthropogenic forcing of 2021
+# (greenhouse gases, ozone, aerosol, land use, N deposition) and the natural forcing of 1850, 30 years
+# from 1850. Branched from AWI-ESM3-CC-LR-CMIP7-piControl at the end of 1849 (leg 1845-1849, as the
+# coupled historical); LPJ-GUESS converts the 1850 land use of the restart to 2021 once, on the first leg.
+# Needs OpenIFS 48r1v10 (NCMIPFIXYR_SOLAR) and LPJ-GUESS 4.1.21 (one_time_LU_transfer).
+# general.cmip_experiment sets the forcing; this file holds the parent, the dates, the layout and the
+# compute account. The account is the non-GPU project with the highest fairshare, chosen again before
+# every leg.
+general:
+    user: !ENV ${USER}
+    install_esm_tools_branch: 'AWI-ESM3-v3.5.2-CC-LR-CMIP7'
+    setup_name: "oifsamip"
+    version: "v3.5.2-cc"
+    cmip_experiment: piClim-anthro
+    account: !ENV ${ESM_ACCOUNT}
+    pre_run_commands: "export ESM_ACCOUNT=$(sshare -U -n -P -u $USER -o FairShare,Account | grep -vE '_gpu|noaccount' | sort -t'|' -k1,1nr | head -1 | cut -d'|' -f2)"
+    compute_time: "08:00:00"
+    initial_date: "1850-01-01"
+    final_date: "1880-01-01"
+    base_dir: "/work/ba1066/${user}/runtime/awiesm3-v3.5.2-cc/"
+    nday: 0
+    nmonth: 0
+    nyear: 5
+    use_venv: true
+    pool: "/work/ab0246/a270092/input"
+    branch_parent_dir: "/work/ba1066/a270061/runtime/awiesm3-v3.5.2-cc/AWI-ESM3-CC-LR-CMIP7-piControl"
+    branch_parent_leg: "18450101-18491231"
+
+computer:
+    taskset: true
+    additional_flags: ["--mem=0"]
+    mail_type: "END,FAIL"
+
+oifsamip:
+    postprocessing: false
+    model_dir: "/work/ab0246/${user}/model_codes/${general.setup_name}-${general.version}/"
+
+amip:
+    # 1850-1879 monthly climatology of the parent piControl's FESOM SST and sea ice,
+    # written as the year 1871
+    sst_file: "tos_AWI-ESM3-CC-LR-piControl_clim1850-1879_y1871_gn.nc"
+    sic_file: "siconc_AWI-ESM3-CC-LR-piControl_clim1850-1879_y1871_gn.nc"
+    namelist_changes:
+        namelist.amip:
+            NAMAMIP:
+                FixYear: "1871"
+
+lpj_guess:
+    resolution: "TCO95"
+    daily_output: true
+    monthly_output: true
+    yearly_output: true
+    # the restart has 64 .state files
+    nproc: 64
+    omp_num_threads: 2
+    lresume: true
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-piControl"
+    ini_parent_date: "1849-12-31"
+    ini_restart_dir: "${general.branch_parent_dir}/restart/lpj_guess/"
+    choose_general.run_number:
+        1:
+            restart_in_sources:
+                state: "${ini_restart_dir}/lpjg_state_1850/*"
+            restart_in_in_work:
+                state: lpjg_state_${initial_date!syear}/*
+            add_input_sources:
+                vegin: "${oasis3mct.ini_restart_dir}/vegin.nc_${general.branch_parent_leg}"
+                "VegInit_[[proc_list-->PROC_NUM]]": "${oasis3mct.ini_restart_dir}/vegin.nc_${general.branch_parent_leg}"
+
+oifs:
+    resolution: "TCO95"
+    levels: "L91"
+    prepifs_expid: ab45
+    input_expid: awi3
+    wam: true
+    mip: cmip7
+    cmip7_cmor_output: true
+    time_step: 3600
+    # the restart is one file per MPI task
+    nproc: 192
+    omp_num_threads: 4
+    lresume: true
+    ini_parent_exp_id: "AWI-ESM3-CC-LR-CMIP7-piControl"
+    ini_parent_date: "1849-12-31T23:00:00"
+    ini_restart_dir: "${general.branch_parent_dir}/restart/oifs/"
+    ini_pseudo_initial_date: "1845-01-01"
+    prev_run_config_file: "${general.branch_parent_dir}/config/AWI-ESM3-CC-LR-CMIP7-piControl_finished_config.yaml_${general.branch_parent_leg}"
+
+oasis3mct:
+    use_lucia: false
+    # rstos.nc is built from the first leg's output; vegin.nc comes from the parent (lpj_guess)
+    lresume: false
+    time_step: 86400
+    ini_restart_dir: "${general.branch_parent_dir}/restart/oasis3mct/"
+
+xios:
+    nproc: 4
+    omp_num_threads: 32

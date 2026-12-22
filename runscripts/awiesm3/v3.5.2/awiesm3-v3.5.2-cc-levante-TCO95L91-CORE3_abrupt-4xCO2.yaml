@@ -1,4 +1,4 @@
-# AWI-ESM3 v3.5.2 cc-LR CMIP7 abrupt-4xCO2 (concentration-driven), 150 years from 1850, branched
+# AWI-ESM3 v3.5.2 cc-LR CMIP7 abrupt-4xCO2 (concentration-driven), 300 years from 1850, branched
 # from AWI-ESM3-CC-LR-CMIP7-piControl at the end of 1849 (leg 1845-1849, as historical).
 # general.cmip_experiment sets the forcing (4 x the 1850 CO2, everything else as piControl);
 # this file holds the parent, the dates, the layout and the compute account.
@@ -13,11 +13,21 @@ general:
     pre_run_commands: "export ESM_ACCOUNT=$(sshare -U -n -P -u $USER -o FairShare,Account | grep -vE '_gpu|noaccount' | sort -t'|' -k1,1nr | head -1 | cut -d'|' -f2)"
     compute_time: "08:00:00"
     initial_date: "1850-01-01"
-    final_date: "2000-01-01"
+    final_date: "2150-01-01"
     base_dir: "/work/ba1066/${user}/runtime/${general.setup_name}-${general.version}/"
     nday: 0
     nmonth: 0
-    nyear: 5
+    nyear: 10
+    # the first four legs (1850-1869) ran 5 years each
+    choose_general.run_number:
+        1:
+            nyear: 5
+        2:
+            nyear: 5
+        3:
+            nyear: 5
+        4:
+            nyear: 5
     clean_old_rundirs_except: 10
     clean_old_rundirs_keep_every: 10
     use_venv: true

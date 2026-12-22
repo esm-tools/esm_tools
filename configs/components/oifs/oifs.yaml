@@ -135,6 +135,7 @@ oifs:
     - 48r1v7
     - 48r1v8
     - 48r1v9
+    - 48r1v10
     - 48r1-develop
     - 48r1-foci5
 
@@ -515,6 +516,20 @@ oifs:
       48r1v9:
         # awiesm3 v3.5.2: 48r1v8 + ECE_EMIS_CO2_RESTART_WITHOUT, ECE_CO2_RESET_ON_RESTART (14108cf)
         branch: '48r1v9'
+        comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16 --openifs-only --without-double-precision --install; mv install/bin/ifsMASTER.SP install/bin/OpenIFS"
+        clean_command: rm -rf build install
+        executable: OpenIFS
+        git-repository:  https://git.smhi.se/jan.streffing/oifs48r1.1.git
+        install_bins: install/bin/OpenIFS
+        destination: oifs-48r1
+        with_xios: false
+        major_version: 48r1
+        co2_veg_emis_nml: namcompo_emis_co2_veg_fco2.nml
+      48r1v10:
+        # oifsamip v3.5.2-cc: 48r1v9 + NCMIPFIXYR_SOLAR and NCMIPFIXYR_STRATAER in NAMECECMIP,
+        # which fix solar and stratospheric aerosol to another year than the anthropogenic
+        # forcing, as piClim-anthro needs. Unset, both default to NCMIPFIXYR.
+        branch: '48r1v10'
         comp_command: "./openifs-bundle create --shallow; ./openifs-bundle build --threads=32 --cmake=FCM_PARALLEL=16 --openifs-only --without-double-precision --install; mv install/bin/ifsMASTER.SP install/bin/OpenIFS"
         clean_command: rm -rf build install
         executable: OpenIFS

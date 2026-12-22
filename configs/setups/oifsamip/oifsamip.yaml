@@ -53,6 +53,10 @@ general:
               - oifsamip_v3.5.2-cc
             # reads the v3.5 OpenIFS tuning of awiesm3 (awiesm3/oifs_tco95_tuning.yaml)
             major_version: v3.5
+            # The cc-LR restarts hold the CO2 tracer and its four flux sectors, in the GFL
+            # and in the surface block, and only load into a run with the same layout. The
+            # tracer stays out of the radiation (LECO2TRA false), as in the coupled run.
+            with_co2_tracer: true
             add_include_models:
               - lpj_guess
 
@@ -219,14 +223,17 @@ oifs:
                                                 LRDALB: false
                                         NAMCLDP:
                                                 RVICE: 0.16
-                        # The mass fixer of the coupled cc-LR, which sets these with its CO2
-                        # tracer: NOPTVFE 1 integrates the column masses of the water species
-                        # with vertical finite elements instead of finite differences.
+                        # The CO2 tracer of the coupled cc-LR (general.with_co2_tracer): the same
+                        # mass fixer and flux sectors (FESOM ocean, LPJ-GUESS land), so that its
+                        # restarts load. Nothing fills the sectors here; the tracer is diagnostic.
+                        co2_massfix_beta: -1
+                        co2_oce_nml: namcompo_emis_co2_oce.nml
+                        co2_veg_nml: namcompo_emis_co2_veg.nml
                         add_add_add_add_add_namelist_changes:
                                 fort.4:
                                         NAMGFL:
-                                                NMFDIAGLEV: 2
-                                                NOPTVFE: 1
+                                                YGHG_NL(1)%NREQIN: -1
+                                                YGHG_NL(1)%REFVALI: 4.3144e-4
                         atm_veg_fields: [LAILVeg, LAIHVeg, FracLVeg, FracHVeg, TypeHVeg, TypeLVeg, T2MVeg,
                             TPVeg, SDVeg, SDensVeg, SoilTVeg.L001, SoilTVeg.L002, SoilTVeg.L003, SoilTVeg.L004,
                             SoilMVeg.L001, SoilMVeg.L002, SoilMVeg.L003, SoilMVeg.L004, SSRVeg, SLRVeg,
@@ -269,6 +276,9 @@ oifs:
         co2_namelist_dir: ${general.esm_namelist_dir}/oifs/48r1/awicm3/v3.5
         oasis_grid_name_f: "F${oasis_grid_name}"
         co2_emi_nml: namcompo_emis_co2_none.nml
+        co2_oce_nml: namcompo_emis_co2_none.nml
+        co2_veg_nml: namcompo_emis_co2_none.nml
+        co2_massfix_beta: 2
         atm_emi_fields: [FCO2FF, FCO2AIR.L001, FCO2AIR.L002, FCO2AIR.L003, FCO2AIR.L004, FCO2AIR.L005,
             FCO2AIR.L006, FCO2AIR.L007, FCO2AIR.L008, FCO2AIR.L009, FCO2AIR.L010,
             FCO2AIR.L011, FCO2AIR.L012, FCO2AIR.L013, FCO2AIR.L014, FCO2AIR.L015,
@@ -289,7 +299,7 @@ oifs:
                                                 YGHG_NL(1)%LQM: FALSE
                                                 YGHG_NL(1)%LQM3D: TRUE
                                                 YGHG_NL(1)%LNEGFIX: FALSE
-                                                YGHG_NL(1)%BETAMFBC: 2
+                                                YGHG_NL(1)%BETAMFBC: "${co2_massfix_beta}"
                                                 YGHG_NL(1)%LASSIM: TRUE
                                                 NMFDIAGLEV: 2
                                                 NOPTVFE: 1
@@ -303,9 +313,15 @@ oifs:
                                                 LNEEONLINE: False
                                                 LWETONLINE: False
                                                 LBFASCO2: False
-                        # emission sectors of the tracer (none unless with_co2_emissions), then
-                        # the terminator of the NAMCOMPO_EMIS list
+                        # ocean, land and emission sectors of the tracer (none unless set), then
+                        # the terminator of the NAMCOMPO_EMIS list, in the order of awiesm3
                         append_to_namelist_method: "
+                                  ${general.esm_configs_dir}/components/oifs/append_to_namelist.sh
+                                    ${co2_namelist_dir}/${co2_oce_nml}
+                                    ${thisrun_config_dir}/fort.4;
+                                  ${general.esm_configs_dir}/components/oifs/append_to_namelist.sh
+                                    ${co2_namelist_dir}/${co2_veg_nml}
+                                    ${thisrun_config_dir}/fort.4;
                                   ${general.esm_configs_dir}/components/oifs/append_to_namelist.sh
                                     ${co2_namelist_dir}/${co2_emi_nml}
                                     ${thisrun_config_dir}/fort.4;

@@ -21,7 +21,7 @@ lpj_guess:
     # LUH3 land use (CMIP7): <kind>_input4MIPs_landState_${luh3_dataset}_gn_<years>_${resolution}.nc
     # in land_use/<resolution>/. Historical: UofMD-landState-3-1-2 (DOI 10.5281/zenodo.19261724),
     # the version input4MIPs names for CMIP7; its data equal v3.1.1, which lacks the DOI.
-    # The ScenarioMIP scenarios (choose_scenario h, vl) switch to their 2022-2100 files.
+    # ScenarioMIP scenarios switch to their own 2022-2100 files.
     luh3_input_dir: ${lpj_guess.input_dir}/land_use/${lpj_guess.resolution}/
     luh3_dataset: "CMIP_UofMD-landState-3-1-2"
     luh3_states_years: "0850-2024"
@@ -106,3 +106,59 @@ lpj_guess:
             ndep_file_suffix: ""
             # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-vl-1-0-0
             popdens_file: annual_population_density_vl.nc
+        # HL, M, ML, L and LN each use their own ScenarioMIP LUH3 3-1 files.
+        "hl":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+            luh3_dataset: "ScenarioMIP_UofMD-landState-hl-3-1"
+            luh3_states_years: "2022-2100"
+            luh3_transitions_years: "2021-2099"
+            ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-hl-1-0_gn_202201-210012_"
+            ndep_file_suffix: ""
+            # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-hl-1-0-0
+            popdens_file: annual_population_density_hl.nc
+        "m":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+            luh3_dataset: "ScenarioMIP_UofMD-landState-m-3-1"
+            luh3_states_years: "2022-2100"
+            luh3_transitions_years: "2021-2099"
+            ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-m-1-0_gn_202201-210012_"
+            ndep_file_suffix: ""
+            # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-m-1-0-0
+            popdens_file: annual_population_density_m.nc
+        "ml":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+            luh3_dataset: "ScenarioMIP_UofMD-landState-ml-3-1"
+            luh3_states_years: "2022-2100"
+            luh3_transitions_years: "2021-2099"
+            ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-ml-1-0_gn_202201-210012_"
+            ndep_file_suffix: ""
+            # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-ml-1-0-0
+            popdens_file: annual_population_density_ml.nc
+        "l":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+            luh3_dataset: "ScenarioMIP_UofMD-landState-l-3-1"
+            luh3_states_years: "2022-2100"
+            luh3_transitions_years: "2021-2099"
+            ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-l-1-0_gn_202201-210012_"
+            ndep_file_suffix: ""
+            # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-l-1-0-0
+            popdens_file: annual_population_density_l.nc
+        "ln":
+            fixed_CO2: -1
+            fixed_ndep: -1
+            fixed_LU: -1
+            luh3_dataset: "ScenarioMIP_UofMD-landState-ln-3-1"
+            luh3_states_years: "2022-2100"
+            luh3_transitions_years: "2021-2099"
+            ndep_file_prefix: "input4MIPs_surfaceFluxes_ScenarioMIP_FZJ-CMIP-nitrogen-ln-1-0_gn_202201-210012_"
+            ndep_file_suffix: ""
+            # 1850-2021 PIK-CMIP-1-0-1 as historical, 2022-2100 PIK-ln-1-0-0
+            popdens_file: annual_population_density_ln.nc

@@ -62,7 +62,7 @@ emissions_reader:
     ceds: "${emissions_dir}/CEDS-CMIP-2025-04-18"
     ceds_sfc: "${ceds}/CO2-em-anthro_input4MIPs_emissions_CMIP_CEDS-CMIP-2025-04-18_gn"
     ceds_air: "${ceds}/CO2-em-AIR-anthro_input4MIPs_emissions_CMIP_CEDS-CMIP-2025-04-18_gn"
-    # '' for historical only, or a CMIP7 scenario short name (h, vl)
+    # '' for historical only, or a CMIP7 scenario short name (h, hl, m, ml, l, ln, vl)
     scenario: ""
     scen_sfc: ""
     scen_air: ""
@@ -73,6 +73,21 @@ emissions_reader:
             vl:
                     scen_sfc: "${emissions_dir}/IIASA-IAMC-vl/CO2-em-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-vl-1-1-1_gn_202201-210012.nc"
                     scen_air: "${emissions_dir}/IIASA-IAMC-vl/CO2-em-AIR-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-vl-1-1-2_gn_202201-210012.nc"
+            hl:
+                    scen_sfc: "${emissions_dir}/IIASA-IAMC-hl/CO2-em-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-hl-1-1-1_gn_202201-210012.nc"
+                    scen_air: "${emissions_dir}/IIASA-IAMC-hl/CO2-em-AIR-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-hl-1-1-2_gn_202201-210012.nc"
+            m:
+                    scen_sfc: "${emissions_dir}/IIASA-IAMC-m/CO2-em-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-m-1-1-1_gn_202201-210012.nc"
+                    scen_air: "${emissions_dir}/IIASA-IAMC-m/CO2-em-AIR-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-m-1-1-2_gn_202201-210012.nc"
+            ml:
+                    scen_sfc: "${emissions_dir}/IIASA-IAMC-ml/CO2-em-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-ml-1-1-1_gn_202201-210012.nc"
+                    scen_air: "${emissions_dir}/IIASA-IAMC-ml/CO2-em-AIR-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-ml-1-1-2_gn_202201-210012.nc"
+            l:
+                    scen_sfc: "${emissions_dir}/IIASA-IAMC-l/CO2-em-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-l-1-1-1_gn_202201-210012.nc"
+                    scen_air: "${emissions_dir}/IIASA-IAMC-l/CO2-em-AIR-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-l-1-1-2_gn_202201-210012.nc"
+            ln:
+                    scen_sfc: "${emissions_dir}/IIASA-IAMC-ln/CO2-em-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-ln-1-1-1_gn_202201-210012.nc"
+                    scen_air: "${emissions_dir}/IIASA-IAMC-ln/CO2-em-AIR-anthro_input4MIPs_emissions_ScenarioMIP_IIASA-IAMC-ln-1-1-2_gn_202201-210012.nc"
             "*":
                     scen_sfc: ""
 

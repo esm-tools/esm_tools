@@ -1,4 +1,53 @@
-# esm-scen7-h and esm-scen7-vl (v3.5.2-cc LR)
+# Emission-driven CMIP7 scenarios (v3.5.2-cc LR)
+
+## HL, M, ML, L and LN on ALBEDO
+
+Each `*_esm-scen7-<s>.yaml` selects its scenario via `general.cmip_experiment`.
+Keep `esm-scen7-LR-albedo-common.yaml` beside these five files. It contains the
+layout and the end-2021 esm-hist checkpoint (owner `cdanek`). Change
+`branch_parent_user` to use another compatible parent.
+The parent must include the final config, all component restarts and the iceberg
+ledger. Runs go to the project's **work** filesystem, not scratch.
+
+The five scenarios read their forcing from the shared ALBEDO pool. No local
+download or remapping is needed to run them.
+
+- LPJ-GUESS: LUH3 **3-1** (not 3-1-1), nitrogen deposition and fire population
+  under `/albedo/pool/lpj-guess/{land_use,ndep,fire}/TCO95/`.
+- OpenIFS and the emissions reader: ozone, MACv2-SP plumes and CO₂ emissions
+  under `/albedo/pool/oifs-48r1/cmip7-data/`.
+- FESOM: the matching `*_scen7-<s>.txt` table in
+  `/albedo/pool/FESOM2/forcing/transit_tracers/` for CFC-12 and SF₆.
+
+These runs use the local checkout (`use_venv: false`). The released H/VL tag
+does **not** implement these selectors. Verify that `esm_runscripts` uses this
+checkout and that OpenIFS has the scenario MACv2-SP reference-year fix before
+submitting. Do not select the original H/VL tag with `--contained-run`.
+
+### Optional: rebuild the staging files (not required for submission)
+
+From the repository root, with Python 3.10+, netCDF4, NumPy, curl, CDO and NCO:
+
+```bash
+module load cdo/2.0.5 nco/5.0.1
+python3 utils/prepare_scen7_inputs.py hl --fetch --prepare
+python3 utils/prepare_scen7_inputs.py hl
+```
+
+Replace `hl` by `m`, `ml`, `l`, or `ln` as appropriate. The first command downloads
+and prepares about 8 GB of source data per scenario, plus remapped files.
+The second only checks the staged inputs; a nonzero exit means inputs are missing
+or incomplete. Neither command submits a job. Do not run a second downloader
+against the same files. No data are written to the shared pool or tracked in Git.
+
+The helper uses the [input4MIPs archive](https://esgf-node.ornl.gov/thredds/catalog/user_pub_work/input4MIPs/CMIP7/ScenarioMIP/catalog.html)
+and [SPv2.1 plumes](https://zenodo.org/records/19845296). It uses LUH3 3-1 for
+HL/M/ML/L/LN, joins the 2021 transition by variable name and remaps via nearest
+neighbour on TCO95. For L, the helper fetches the three land-use files from
+NERSC ([UofMD-landState-l-3-1](https://input4mips-cvs.readthedocs.io/en/latest/source-id-landing-pages/UofMD-landState-l-3-1/),
+v20261217). The other L inputs use the same archives as the other scenarios.
+
+## Original H and VL runscripts
 
 These are the CMIP7 ScenarioMIP experiments H (high) and VL (very low), run emission-driven from 2022 to 2100. Both branch from your esm-hist at the end of 2021 (leg 2020-2021). `general.cmip_experiment` sets the forcing:
 

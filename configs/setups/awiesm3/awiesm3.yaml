@@ -145,7 +145,7 @@ general:
                 - ismm
 
     # piControl, historical, abrupt-4xCO2, 1pctCO2 (concentration-driven), esm-piControl, esm-hist,
-    # esm-flat10, esm-flat10-zec, esm-flat10-cdr, esm-scen7-h, esm-scen7-vl (ScenarioMIP,
+    # esm-flat10, esm-flat10-zec, esm-flat10-cdr, esm-scen7-{h,hl,m,ml,l,ln,vl} (ScenarioMIP,
     # 2022-2100 from esm-hist): forcing of all components
     cmip_experiment: ""
     choose_general.cmip_experiment:
@@ -1196,6 +1196,41 @@ oifs:
                     NAERAD:
                         LECO2TRA: true
                         LCMIP_STRATAER_BCKGD: false
+        esm-scen7-hl:
+            scenario: hl
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: false
+        esm-scen7-m:
+            scenario: m
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: false
+        esm-scen7-ml:
+            scenario: ml
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: false
+        esm-scen7-l:
+            scenario: l
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: false
+        esm-scen7-ln:
+            scenario: ln
+            add_add_add_add_add_add_add_add_add_add_add_namelist_changes:
+                fort.4:
+                    NAERAD:
+                        LECO2TRA: true
+                        LCMIP_STRATAER_BCKGD: false
 
     # Concentration-driven CO2 spinup mode. Feeds the ocean BGC the spatially-
     # homogeneous CMIP CO2 (RCARDI from ECE_CMIP_GHG) instead of the prognostic
@@ -1443,6 +1478,36 @@ fesom:
             with_transit_tracers: true
             transit_anthro: true
             transit_input_file: "${computer.pool_directories.pool}/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1_scen7-vl.txt"
+            transit_length: 251
+            transit_start_index: "$(( ${initial_date!syear} - 1849 ))"
+        esm-scen7-hl:
+            with_transit_tracers: true
+            transit_anthro: true
+            transit_input_file: "${computer.pool_directories.pool}/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1_scen7-hl.txt"
+            transit_length: 251
+            transit_start_index: "$(( ${initial_date!syear} - 1849 ))"
+        esm-scen7-m:
+            with_transit_tracers: true
+            transit_anthro: true
+            transit_input_file: "${computer.pool_directories.pool}/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1_scen7-m.txt"
+            transit_length: 251
+            transit_start_index: "$(( ${initial_date!syear} - 1849 ))"
+        esm-scen7-ml:
+            with_transit_tracers: true
+            transit_anthro: true
+            transit_input_file: "${computer.pool_directories.pool}/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1_scen7-ml.txt"
+            transit_length: 251
+            transit_start_index: "$(( ${initial_date!syear} - 1849 ))"
+        esm-scen7-l:
+            with_transit_tracers: true
+            transit_anthro: true
+            transit_input_file: "${computer.pool_directories.pool}/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1_scen7-l.txt"
+            transit_length: 251
+            transit_start_index: "$(( ${initial_date!syear} - 1849 ))"
+        esm-scen7-ln:
+            with_transit_tracers: true
+            transit_anthro: true
+            transit_input_file: "${computer.pool_directories.pool}/FESOM2/forcing/transit_tracers/Table_CO2_isoC_CFCs1112_SF6_v25.08.1_scen7-ln.txt"
             transit_length: 251
             transit_start_index: "$(( ${initial_date!syear} - 1849 ))"
 
@@ -2424,6 +2489,26 @@ lpj_guess:
             scenario: vl
             fixed_ndep: -1
             fixed_LU: -1
+        esm-scen7-hl:
+            scenario: hl
+            fixed_ndep: -1
+            fixed_LU: -1
+        esm-scen7-m:
+            scenario: m
+            fixed_ndep: -1
+            fixed_LU: -1
+        esm-scen7-ml:
+            scenario: ml
+            fixed_ndep: -1
+            fixed_LU: -1
+        esm-scen7-l:
+            scenario: l
+            fixed_ndep: -1
+            fixed_LU: -1
+        esm-scen7-ln:
+            scenario: ln
+            fixed_ndep: -1
+            fixed_LU: -1
 
     # See general.ch4_to_coupled_co2_default.
     ch4_to_coupled_co2: "$(( ${general.ch4_to_coupled_co2_default} ))"
@@ -2780,6 +2865,16 @@ emissions_reader:
             scenario: h
         esm-scen7-vl:
             scenario: vl
+        esm-scen7-hl:
+            scenario: hl
+        esm-scen7-m:
+            scenario: m
+        esm-scen7-ml:
+            scenario: ml
+        esm-scen7-l:
+            scenario: l
+        esm-scen7-ln:
+            scenario: ln
 
 oasis3mct:
     model_dir: ${general.model_dir}/oasis

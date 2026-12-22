@@ -1,0 +1,8 @@
+# AWI-ESM3 LR: branch from esm-hist at the end of 2021, through 2100.
+general:
+    setup_name: awiesm3
+    version: v3.5.2-cc
+    cmip_experiment: esm-scen7-ln
+    with_co2_emissions: true
+    use_venv: false
+    further_reading: "esm-scen7-LR-albedo-common.yaml"

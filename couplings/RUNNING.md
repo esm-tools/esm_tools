@@ -264,7 +264,8 @@ The HD model routes runoff and the ice sheets' meltwater (`gfw_atmo`) along the
 flow directions of one `hdpara.nc`. With `river_routing` other than `none`,
 `ice2echam` recomputes them at every coupling with DynamicHD (T. Riddick, run
 from a container) from the surface ECHAM gets, and the HD model reads
-`${couple_dir}/latest_hdpara.nc` from the second chunk on
+`${couple_dir}/latest_hdpara.nc` from the second chunk on (from chunk 1 when
+continuing another experiment, section 6b)
 (`hdmodel.yaml`, `choose_echam.river_routing`).
 
 | key (under `echam:`) | default | effect |

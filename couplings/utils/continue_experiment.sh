@@ -116,12 +116,14 @@ for _r in "${NEW}"/couple/*/sea_level_reference.dat; do
 done
 
 # did the old experiment end after a PISM chunk? (else the new chunk 1 stops with exit 78)
+command -v ncdump >/dev/null 2>&1 \
+        || echo "NOTE: no ncdump here: not checked whether the old experiment ended after a PISM chunk"
 for _u in "${NEW}"/couple/*/ice_file_for_atmosphere.used; do
         [ -f "${_u}" ] || continue
         _dir=$(dirname "${_u}")
         _stamp=$(ncdump -h "${_dir}/ice_file_for_atmosphere.nc" 2>/dev/null \
                 | sed -n 's/^[[:space:]]*:coupling_chunk_number = \([0-9]*\).*/\1/p' | head -1)
-        read _us _uc _ue < "${_u}"
+        read _us _uc _ue < "${_u}" || true      # (no newline at the end: read fails under set -e)
         if [ -n "${_stamp}" ] && [ "${_us}" == "${_stamp}" ]; then
                 echo "WARNING: $(basename "${_dir}"): its last output (run ${_stamp}) was already used by the"
                 echo "         old experiment's AWI-ESM run ${_uc}. The old experiment did not end after a"

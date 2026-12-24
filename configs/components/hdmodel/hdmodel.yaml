@@ -84,7 +84,8 @@ hdmodel:
             outflow: hd_outflow_*.log # DIBA muss noch rausfinden was * in diesem Fall ist
 
     # River routes recomputed by the ice sheet coupling (echam.river_routing):
-    # from the second chunk on, the file ice2echam wrote. Add
+    # from the second chunk on (from chunk 1 with general.iterative_coupling_continues),
+    # the file ice2echam wrote. Add
     # "latest_hdpara.nc" to general.files_to_wait_for.
     choose_echam.river_routing:
             none:

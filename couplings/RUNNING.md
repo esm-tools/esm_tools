@@ -858,7 +858,11 @@ Recipe:
 
 1. Let the old experiment end after a PISM chunk, so its last PISM output
    (`<domain>/ice_file_for_atmosphere.nc`, `latest_*` forcing) is in its
-   couple directory and no AWI-ESM chunk has used it yet.
+   couple directory and no AWI-ESM chunk has used it yet. Otherwise the new
+   chunk 1 stops with exit 78: the copied stamp record
+   `ice_file_for_atmosphere.used` shows that output as used. (The script
+   below warns about it.) AWI-ESM must be the first model of the coupling,
+   as in all `examples/`.
 2. Run the new experiment's check mode once (`esm_runscripts … -c`). This
    creates its directory. Use the old experiment's runscripts, with the
    changes below.
@@ -869,13 +873,13 @@ Recipe:
    ```
 
    It copies the old `couple/` into the new one, except
-   `<domain>/ice_file_for_atmosphere.used` and
    `sealevel/{sea_level_report,selen_report}.txt` (they count the old
    experiment's chunks). It also copies the last ECHAM, JSBACH and HD
    restarts into the new `restart/<component>/`, renamed to the new expid. They
    are copies because `ice2echam` edits them in place in chunk 1. It changes
-   nothing in the old experiment and refuses to write over a non-empty
-   new `couple/`. At the end it prints the runscript keys.
+   nothing in the old experiment. It refuses to write over a new `couple/`
+   that holds files (the empty folders from the check mode are fine). At the
+   end it prints the runscript keys.
 4. Runscript changes for the new experiment:
    - `general.iterative_coupling_continues: true`.
    - `echam`: `lresume: true`, `ini_parent_exp_id: <new expid>`,
@@ -906,16 +910,19 @@ What `ice2echam` checks in the new chunk 1 (exit 81 names everything missing):
 - each domain's `ice_file_for_atmosphere.nc`;
 - with sea level coupling: `sea_level_reference.dat`, `sea_level_history.dat`
   and the file named by `sea_level_of`;
-- `sealevel/selen_state.nc` (`sea_level_selen_state: pism`) or `selen_load.nc`;
-- with the orography update: `echam6_new_orography_before_calnoro_high_res.nc`;
+- with the orography update and a T511 reference:
+  `echam6_new_orography_before_calnoro_high_res.nc`;
 - the undated ECHAM restart link (and the JSBACH/veg links with the glacier
   mask update);
 - with `river_routing`: `hd/last_update` and an HD restart before the chunk.
 
 Without them the coupling would not fail but quietly start over: orography
-from PI T511, sea level from 0, rivers from the start routes. The stamp record
-`ice_file_for_atmosphere.used` is not compared in this chunk (it counts the
-old experiment's runs) and is written anew.
+from PI T511, sea level from 0, rivers from the start routes. SELEN's load
+history is not in this list: the step for the coupling that ended the old
+experiment runs only now, so after a split at the first interval there is none
+yet. If it is missing later, SELEN stops with exit 6. The stamp record now
+names the experiment (`<stamp> <chunk> <expid>`). A record from the old
+experiment never counts as a rerun of the same chunk.
 
 The sea level carries on: the history, the reference and the SELEN load
 history are the old experiment's, `elapsed` is PISM time since the reference,

@@ -359,6 +359,8 @@ ice2echam_mark_restarts() {
 ## name (utils/continue_experiment.sh). Without them the coupling would not
 ## fail but quietly start over (orography from PI T511, sea level from 0,
 ## rivers from the start routes), so stop here and name what is missing.
+## That the other experiment ended after a PISM chunk is checked by
+## ice_domain_check_fresh (exit 78) from the copied stamp record.
 ice2echam_check_continuation() {
         typeset _cc_miss="" _cc_d _cc_dir _cc_f _cc_ref
         echo; echo "                *   continuation of another experiment: checking the copied coupling state"
@@ -378,13 +380,17 @@ ice2echam_check_continuation() {
                         fi
                 fi
         done
-        case "x${SEA_LEVEL_COUPLING:-none}:${SEA_LEVEL_SELEN_STATE:-anomaly}" in
-                xselen:pism)    [ -f ${COUPLE_DIR}/sealevel/selen_state.nc ] || _cc_miss="${_cc_miss}\n      ${COUPLE_DIR}/sealevel/selen_state.nc  (SELEN's load history)" ;;
-                xselen:*)       [ -f ${COUPLE_DIR}/sealevel/selen_load.nc ] || _cc_miss="${_cc_miss}\n      ${COUPLE_DIR}/sealevel/selen_load.nc  (SELEN's load history)" ;;
-        esac
+        # (SELEN's load history is not checked here: the step for the coupling
+        # that ended the other experiment runs only now, so after a split at the
+        # first interval there is none yet; a history that is missing later
+        # stops SELEN with exit 6.)
         if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                # only with a T511 reference (else the low-resolution path keeps no file)
+                update_orography_set_hi_res_init_oro
                 _cc_f=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
-                [ -f ${_cc_f} ] || _cc_miss="${_cc_miss}\n      ${_cc_f}  (the accumulated orography)"
+                if [ -n "${hi_res_init_oro}" ] && [ ! -f ${_cc_f} ]; then
+                        _cc_miss="${_cc_miss}\n      ${_cc_f}  (the accumulated orography)"
+                fi
         fi
         if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ] || [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
                 _cc_f=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc

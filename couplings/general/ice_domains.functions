@@ -538,19 +538,19 @@ ice_domain_check_overlap() {
 ## second time (anomaly mode adds the change every chunk) and its freshwater
 ## reused. pism2atmosphere stamps the file with the run's chunk number
 ## (coupling_chunk_number); here the stamp and the consuming chunk
-## (CHUNK_NUMBER_awiesm) are recorded in <domain>/ice_file_for_atmosphere.used.
-## Finding the same stamp again in a later chunk stops with exit 78; a repeat
-## of the same chunk is fine. Files without a stamp (older scripts) are not
-## checked.
+## (CHUNK_NUMBER_awiesm) and the experiment (EXP_ID) are recorded in
+## <domain>/ice_file_for_atmosphere.used. Finding the same stamp again in a
+## later chunk stops with exit 78; a repeat of the same chunk is fine. A record
+## from another experiment (copied couple dir of a continuation, RUNNING.md 6b)
+## is never "the same chunk": its stamp found again means the experiment it
+## continues ended after an AWI-ESM chunk that already used this output.
+## Files without a stamp (older scripts) are not checked.
 ice_domain_check_fresh() {
-        typeset _icf_d _icf_dir _icf_stamp _icf_used _icf_us _icf_uc _icf_stale=""
+        typeset _icf_d _icf_dir _icf_stamp _icf_used _icf_us _icf_uc _icf_ue _icf_stale=""
         if [ -z "${CHUNK_NUMBER_awiesm}" ]; then
                 return 0
         fi
         for _icf_d in $(ice_domain_list); do
-                # Chunk 1 of a continuation: a record left from the experiment it
-                # continues counts that experiment's runs, not this one's.
-                [ "x${ICE_COUPLING_CONTINUES:-0}" == "x1" ] && break
                 _icf_dir=$(ice_domain_couple_dir "${_icf_d}")
                 [ -f ${_icf_dir}/ice_file_for_atmosphere.nc ] || continue
                 _icf_stamp=$(ncdump -h ${_icf_dir}/ice_file_for_atmosphere.nc 2>/dev/null \
@@ -561,9 +561,11 @@ ice_domain_check_fresh() {
                 fi
                 _icf_used=${_icf_dir}/ice_file_for_atmosphere.used
                 if [ -f ${_icf_used} ]; then
-                        read _icf_us _icf_uc < ${_icf_used}
-                        if [ "x${_icf_us}" == "x${_icf_stamp}" ] && [ "x${_icf_uc}" != "x${CHUNK_NUMBER_awiesm}" ]; then
-                                _icf_stale="${_icf_stale} ${_icf_d}(written in run ${_icf_stamp}, used in ${_icf_uc})"
+                        read _icf_us _icf_uc _icf_ue < ${_icf_used}
+                        # no experiment in the record (older scripts): this one
+                        if [ "x${_icf_us}" == "x${_icf_stamp}" ] && { [ "x${_icf_uc}" != "x${CHUNK_NUMBER_awiesm}" ] \
+                                || [ "x${_icf_ue:-${EXP_ID}}" != "x${EXP_ID}" ]; }; then
+                                _icf_stale="${_icf_stale} ${_icf_d}(written in run ${_icf_stamp}, used in ${_icf_uc}${_icf_ue:+ of ${_icf_ue}})"
                                 continue
                         fi
                 fi
@@ -573,7 +575,8 @@ ice_domain_check_fresh() {
                 echo " !!! These ice domains delivered nothing new since the last coupling:${_icf_stale}"
                 echo " !!! Their ice_file_for_atmosphere.nc was already used; using it again would add"
                 echo " !!! their orography change twice and reuse their freshwater. Did their PISM"
-                echo " !!! run (couple_out) fail? This run: ${CHUNK_NUMBER_awiesm}."
+                echo " !!! run (couple_out) fail? This run: ${CHUNK_NUMBER_awiesm}. If this experiment"
+                echo " !!! continues another one, that one must end after a PISM chunk (RUNNING.md 6b)."
                 echo " S T O P  78"
                 exit 78
         fi
@@ -582,7 +585,7 @@ ice_domain_check_fresh() {
                 [ -f ${_icf_dir}/ice_file_for_atmosphere.nc ] || continue
                 _icf_stamp=$(ncdump -h ${_icf_dir}/ice_file_for_atmosphere.nc 2>/dev/null \
                         | sed -n 's/^[[:space:]]*:coupling_chunk_number = \([0-9]*\).*/\1/p' | head -1)
-                [ -n "${_icf_stamp}" ] && echo "${_icf_stamp} ${CHUNK_NUMBER_awiesm}" > ${_icf_dir}/ice_file_for_atmosphere.used
+                [ -n "${_icf_stamp}" ] && echo "${_icf_stamp} ${CHUNK_NUMBER_awiesm} ${EXP_ID}" > ${_icf_dir}/ice_file_for_atmosphere.used
         done
         return 0
 }

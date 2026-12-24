@@ -13,8 +13,9 @@
 # What it does (nothing in the old experiment is changed or removed):
 #   1. copies OLD/couple into NEW/couple: the coupling state (accumulated
 #      orography, river routes, sea-level history and reference, SELEN load
-#      history, each ice domain's last output). Not copied:
-#        <domain>/ice_file_for_atmosphere.used  (stamp record of the old run)
+#      history, each ice domain's last output and its stamp record
+#      ice_file_for_atmosphere.used, which stops the new chunk 1 with exit 78
+#      if the old experiment had already used that output). Not copied:
 #        sealevel/sea_level_report.txt, sealevel/selen_report.txt
 #                                               (keyed by the old chunk numbers)
 #   2. copies the old experiment's last ECHAM, JSBACH (jsbach, veg, yasso,
@@ -22,8 +23,8 @@
 #      expid, with the undated links ice2echam edits through. Copies, not
 #      links: ice2echam edits these in place in the new experiment's chunk 1.
 #   3. prints the runscript keys to set.
-# It stops without changing anything if NEW/couple already holds files or a
-# staged restart exists.
+# It stops without changing anything if NEW/couple already holds files (empty
+# folders from the check mode are fine) or a staged restart exists.
 
 set -eu
 
@@ -48,7 +49,8 @@ DATE=$(basename "$(readlink -f "${LINK}")" | sed -n "s/^restart_${OLD_ID}_echam_
 echo "old experiment ${OLD_ID}, last ECHAM restart ${DATE}; new experiment ${NEW_ID}"
 
 # refuse to mix with an existing state
-if [ -d "${NEW}/couple" ] && [ -n "$(ls -A "${NEW}/couple" 2>/dev/null)" ]; then
+# (check mode leaves empty component folders there: only files count)
+if [ -d "${NEW}/couple" ] && [ -n "$(find "${NEW}/couple" ! -type d -print -quit 2>/dev/null)" ]; then
         echo "${NEW}/couple already holds files; not copying over them"
         exit 1
 fi
@@ -62,7 +64,6 @@ done
 # 1. couple directory
 mkdir -p "${NEW}/couple"
 rsync -a \
-        --exclude='ice_file_for_atmosphere.used' \
         --exclude='sealevel/sea_level_report.txt' \
         --exclude='sealevel/selen_report.txt' \
         "${OLD}/couple/" "${NEW}/couple/"
@@ -101,6 +102,20 @@ for _r in "${NEW}"/couple/*/sea_level_reference.dat; do
         else
                 echo "WARNING: the sea-level reference input named in ${_r} is missing: ${_in}"
                 echo "         (keep the first experiment's PISM input; the coupling stops with exit 81 without it)"
+        fi
+done
+
+# did the old experiment end after a PISM chunk? (else the new chunk 1 stops with exit 78)
+for _u in "${NEW}"/couple/*/ice_file_for_atmosphere.used; do
+        [ -f "${_u}" ] || continue
+        _dir=$(dirname "${_u}")
+        _stamp=$(ncdump -h "${_dir}/ice_file_for_atmosphere.nc" 2>/dev/null \
+                | sed -n 's/^[[:space:]]*:coupling_chunk_number = \([0-9]*\).*/\1/p' | head -1)
+        read _us _uc _ue < "${_u}"
+        if [ -n "${_stamp}" ] && [ "${_us}" == "${_stamp}" ]; then
+                echo "WARNING: $(basename "${_dir}"): its last output (run ${_stamp}) was already used by the"
+                echo "         old experiment's AWI-ESM run ${_uc}. The old experiment did not end after a"
+                echo "         PISM chunk; the new chunk 1 will stop with exit 78 (RUNNING.md 6b, step 1)."
         fi
 done
 

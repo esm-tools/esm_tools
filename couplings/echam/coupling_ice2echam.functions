@@ -414,6 +414,7 @@ ice2echam_check_continuation() {
                 printf '%b\n' "${_cc_miss#\\n}"
                 echo " !!! Copy that experiment's couple directory and stage its last restarts under"
                 echo " !!! this experiment's name (couplings/utils/continue_experiment.sh, RUNNING.md 6b)."
+                echo " !!! The experiment continued must have coupled at least once."
                 echo " !!! If this experiment is meant to start the coupling afresh, remove"
                 echo " !!! general.iterative_coupling_continues."
                 echo " S T O P  81"

@@ -6,9 +6,9 @@
 #
 # Use: an experiment cannot change its PISM chunk length (e.g. a change of
 # acceleration), so the next segment is a new experiment that starts from the
-# old one's restarts. Run this after the old experiment has ended after a
-# PISM chunk, and before the first submission of the new one (after its
-# check mode, which creates NEW_EXPERIMENT_DIR).
+# old one's restarts. Run this after the old experiment has coupled at least
+# once and has ended after a PISM chunk, and before the first submission of
+# the new one (after its check mode, which creates NEW_EXPERIMENT_DIR).
 #
 # What it does (nothing in the old experiment is changed or removed):
 #   1. copies OLD/couple into NEW/couple: the coupling state (accumulated
@@ -68,6 +68,16 @@ rsync -a \
         --exclude='sealevel/selen_report.txt' \
         "${OLD}/couple/" "${NEW}/couple/"
 echo "copied ${OLD}/couple -> ${NEW}/couple ($(du -sh "${NEW}/couple" | cut -f1))"
+# links into the old couple dir (latest_* products) -> the same files in the copy,
+# so the new experiment does not depend on the old couple dir
+_nl=0
+while IFS= read -r -d '' _l; do
+        _t=$(readlink "${_l}")
+        case "${_t}" in
+                "${OLD}"/couple/*) ln -sfn "${NEW}/couple/${_t#"${OLD}"/couple/}" "${_l}"; _nl=$((_nl + 1)) ;;
+        esac
+done < <(find "${NEW}/couple" -type l -print0)
+echo "re-pointed ${_nl} link(s) from the old couple dir to the copy"
 
 # 2. restarts, renamed to the new expid
 for _c in echam jsbach hdmodel; do

@@ -858,7 +858,10 @@ Recipe:
 
 1. Let the old experiment end after a PISM chunk, so its last PISM output
    (`<domain>/ice_file_for_atmosphere.nc`, `latest_*` forcing) is in its
-   couple directory and no AWI-ESM chunk has used it yet. Otherwise the new
+   couple directory and no AWI-ESM chunk has used it yet. It must have
+   coupled at least once (an AWI-ESM couple-in after a PISM chunk): only then
+   do the sea-level history, the river routes and the accumulated orography
+   exist. Otherwise the new
    chunk 1 stops with exit 78: the copied stamp record
    `ice_file_for_atmosphere.used` shows that output as used. (The script
    below warns about it.) AWI-ESM must be the first model of the coupling,
@@ -874,7 +877,8 @@ Recipe:
 
    It copies the old `couple/` into the new one, except
    `sealevel/{sea_level_report,selen_report}.txt` (they count the old
-   experiment's chunks). It also copies the last ECHAM, JSBACH and HD
+   experiment's chunks). Links into the old `couple/` (the `latest_*`
+   products) are pointed at the copy. It also copies the last ECHAM, JSBACH and HD
    restarts into the new `restart/<component>/`, renamed to the new expid. They
    are copies because `ice2echam` edits them in place in chunk 1. It changes
    nothing in the old experiment. It refuses to write over a new `couple/`

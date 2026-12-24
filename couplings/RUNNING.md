@@ -39,6 +39,27 @@ esm_runscripts awiesm_pism.yaml -e <expid>
 
 Working set of all of these: `examples/`.
 
+**Running from a venv** (an editable install of this checkout): also export
+`VIRTUAL_ENV`, not only `PATH` and `PYTHONNOUSERSITE`, in every component
+runscript:
+
+```yaml
+computer:
+    add_export_vars:
+        VIRTUAL_ENV: "<venv>"
+        PYTHONNOUSERSITE: 1
+        PATH: "<venv>/bin:$PATH"
+```
+
+ESM-Tools finds its `configs/` and `namelists/` through the `esm-tools.egg-link`
+of the user site (`~/.local/lib/python3.*/site-packages`), which
+`PYTHONNOUSERSITE` does not hide (`esm_tools._get_real_dir_from_pth_file` calls
+`site.getusersitepackages()` itself). Only `VIRTUAL_ENV` restricts it to the
+venv. Without it, a link left there by an older install wins: the jobs then
+take that install's configs (seen as `KeyError: 'computer'` in
+`esm_parser`). Jobs submitted from a shell with the venv activated inherit
+`VIRTUAL_ENV`; resubmitted jobs should not depend on that.
+
 ---
 
 ## 2. The coupling runscript

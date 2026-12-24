@@ -885,6 +885,16 @@ Recipe:
    nothing in the old experiment. It refuses to write over a new `couple/`
    that holds files (the empty folders from the check mode are fine). At the
    end it prints the runscript keys.
+
+   With `--slim` (`continue_experiment.sh --slim <old> <new>`) it leaves out
+   the dated files of earlier couplings (`gfw_atmo_<dates>.nc`,
+   `target_orography_echam6_<dates>.nc`, per-chunk PISM forcing, …). No
+   coupling reads them again. It keeps the newest of each kind, every link
+   target and the HD routes in use (`utils/continue_experiment_slim.py`). The
+   list of what was left out is written to
+   `<new>/continue_experiment_slim_excluded.txt`. Example:
+   `140k_trans_v2_from_136ka`, 40 couplings: 41 of 48 GB left out. Without
+   `--slim` everything is copied.
 4. Runscript changes for the new experiment:
    - `general.iterative_coupling_continues: true`.
    - `echam`: `lresume: true`, `ini_parent_exp_id: <new expid>`,

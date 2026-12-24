@@ -2,7 +2,14 @@
 # continue_experiment.sh -- stage a new experiment that continues an
 # iteratively coupled one (general.iterative_coupling_continues, RUNNING.md 6b)
 #
-#   continue_experiment.sh OLD_EXPERIMENT_DIR NEW_EXPERIMENT_DIR
+#   continue_experiment.sh [--slim] OLD_EXPERIMENT_DIR NEW_EXPERIMENT_DIR
+#
+#   --slim  leave out the dated files of earlier couplings (gfw_atmo_<dates>.nc,
+#           jsbach_init_file_<dates>.nc, PISM forcing per chunk, ...), which no
+#           coupling reads again; keeps the newest of each kind and every link
+#           target (continue_experiment_slim.py). The list of what was left
+#           out goes to NEW_EXPERIMENT_DIR/continue_experiment_slim_excluded.txt.
+#           A long run's couple dir is tens of GB, mostly such files.
 #
 # Use: an experiment cannot change its PISM chunk length (e.g. a change of
 # acceleration), so the next segment is a new experiment that starts from the
@@ -28,8 +35,13 @@
 
 set -eu
 
+SLIM=0
+if [ "${1:-}" == "--slim" ]; then
+        SLIM=1
+        shift
+fi
 if [ $# -ne 2 ]; then
-        sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
         exit 1
 fi
 OLD=$(cd "$1" && pwd -P)
@@ -63,9 +75,17 @@ done
 
 # 1. couple directory
 mkdir -p "${NEW}/couple"
+_slim_args=()
+if [ ${SLIM} -eq 1 ]; then
+        _slim_list=${NEW}/continue_experiment_slim_excluded.txt
+        python3 -I "$(dirname "$(readlink -f "$0")")/continue_experiment_slim.py" "${OLD}/couple" > "${_slim_list}"
+        echo "--slim: leaving out $(wc -l < "${_slim_list}") dated file(s) of earlier couplings (${_slim_list})"
+        _slim_args=(--exclude-from="${_slim_list}")
+fi
 rsync -a \
-        --exclude='sealevel/sea_level_report.txt' \
-        --exclude='sealevel/selen_report.txt' \
+        --exclude='/sealevel/sea_level_report.txt' \
+        --exclude='/sealevel/selen_report.txt' \
+        "${_slim_args[@]}" \
         "${OLD}/couple/" "${NEW}/couple/"
 echo "copied ${OLD}/couple -> ${NEW}/couple ($(du -sh "${NEW}/couple" | cut -f1))"
 # links into the old couple dir (latest_* products) -> the same files in the copy,

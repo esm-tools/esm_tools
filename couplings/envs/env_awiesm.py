@@ -36,16 +36,24 @@ def fesom_use_cavity(config):
     return int(fesom_use_cavity_setting(config) or 0)
 
 
+def first_coupling_chunk(config):
+    """Does this chunk start the coupling? (chunky_parts.set_first_coupling_chunk)"""
+    general = config["general"]
+    return bool(general.get("first_coupling_chunk", general.get("chunk_number", 1) == 1))
+
+
 def fesom_disch_files(config):
     """FESOM's disch_file (the iceberg plugin's input) as a comma separated list.
 
     Comma, not space: ESM-Tools writes the environment as unquoted
     ``export NAME=value`` lines, so a space would keep only the first file
     (flextest_20261123, chunk 4: exit 76 with both files in disch_file).
-    Empty when FESOM has no icebergs, and in the first chunk, where the plugin
-    reads ini_disch_file instead (ice2fesom_check_disch_files then skips).
+    Empty when FESOM has no icebergs, and in the chunk that starts the
+    coupling, where the plugin reads ini_disch_file instead
+    (ice2fesom_check_disch_files then skips). Chunk 1 of a continuation
+    experiment is no such start (general.first_coupling_chunk).
     """
-    if config["general"].get("chunk_number", 1) == 1:
+    if first_coupling_chunk(config):
         return ""
     value = config["fesom"].get("disch_file", "")
     if isinstance(value, (list, tuple)):
@@ -69,6 +77,12 @@ def prepare_environment(config):
             # run counter, compared with the stamp of each domain's
             # ice_file_for_atmosphere.nc (ice_domain_check_fresh)
             "CHUNK_NUMBER_awiesm": config["general"]["chunk_number"],
+            # 1: chunk 1 of an experiment that continues another one
+            # (general.iterative_coupling_continues); ice2echam then checks
+            # that the copied coupling state is there (ice2echam_check_continuation)
+            "ICE_COUPLING_CONTINUES": int(
+                config["general"]["chunk_number"] == 1 and not first_coupling_chunk(config)
+            ),
             
             # ECHAM
             "ICE_TO_ECHAM": int(config["general"]["first_run_in_chunk"]),

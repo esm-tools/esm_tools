@@ -277,8 +277,8 @@ fesom:
 
                 choose_general.iterative_coupling:
                         True:
-                                choose_general.chunk_number:
-                                        1:
+                                choose_general.first_coupling_chunk:
+                                        True:
                                                 disch_file: "${ini_disch_file}"
                                         "*":
                                                 disch_file: "${general.experiment_couple_dir}/latest_discharge.nc"
@@ -477,8 +477,8 @@ fesom:
                     add_output_targets:
                             fesom: "*.fesom.*.nc"
 
-                    choose_general.chunk_number:
-                            1:
+                    choose_general.first_coupling_chunk:
+                            True:
                                     use_landice_water: False
                             "*":
                                     use_landice_water: True

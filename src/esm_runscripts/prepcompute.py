@@ -196,7 +196,9 @@ def wait_for_iterative_coupling(config):
     poll_seconds = 10
     if (
         config["general"].get("iterative_coupling", False)
-        and config["general"]["chunk_number"] > 1
+        and not config["general"].get(
+            "first_coupling_chunk", config["general"]["chunk_number"] == 1
+        )
     ):
         logger.debug("Waiting for iterative coupling...")
         files = config["general"].get("files_to_wait_for") or []

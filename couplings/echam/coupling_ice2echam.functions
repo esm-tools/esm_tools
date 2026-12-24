@@ -63,6 +63,12 @@ ice2echam() {
 
         ice_domain_report
 
+        # Chunk 1 of an experiment that continues another one: the coupling
+        # state copied from that experiment must be complete (exit 81).
+        if [ "x${ICE_COUPLING_CONTINUES:-0}" == "x1" ]; then
+                ice2echam_check_continuation
+        fi
+
         # A rerun of the coupling-in does not rerun the ice couple_out, which
         # removes these: without this, a run that stops halfway would leave
         # last attempt's links for ECHAM's prepcompute to start on.
@@ -343,6 +349,71 @@ ice2echam_mark_restarts() {
         for _mr_file in $(ice2echam_edited_restarts); do
                 md5sum < ${_mr_file} | cut -d' ' -f1 > ${_mr_file%.nc}_pre_ice2echam.state
         done
+}
+
+## @fn ice2echam_check_continuation()
+## Chunk 1 of an experiment that continues another one
+## (general.iterative_coupling_continues, RUNNING.md section 6b). It couples
+## like any later chunk, so it needs what the earlier experiment left: the
+## copied couple directory and the restarts staged under this experiment's
+## name (utils/continue_experiment.sh). Without them the coupling would not
+## fail but quietly start over (orography from PI T511, sea level from 0,
+## rivers from the start routes), so stop here and name what is missing.
+ice2echam_check_continuation() {
+        typeset _cc_miss="" _cc_d _cc_dir _cc_f _cc_ref
+        echo; echo "                *   continuation of another experiment: checking the copied coupling state"
+        for _cc_d in $(ice_domain_list); do
+                _cc_dir=$(ice_domain_couple_dir "${_cc_d}")
+                [ -f ${_cc_dir}/ice_file_for_atmosphere.nc ] \
+                        || _cc_miss="${_cc_miss}\n      ${_cc_dir}/ice_file_for_atmosphere.nc  (the last PISM chunk's output)"
+                if [ "x${SEA_LEVEL_COUPLING:-none}" != "xnone" ]; then
+                        for _cc_f in sea_level_reference.dat sea_level_history.dat; do
+                                [ -s ${_cc_dir}/${_cc_f} ] || _cc_miss="${_cc_miss}\n      ${_cc_dir}/${_cc_f}"
+                        done
+                        if [ -s ${_cc_dir}/sea_level_reference.dat ]; then
+                                # the PISM input whose sea level V_af is taken at (sea_level_barystatic.py vaf)
+                                _cc_ref=$(sed -n 's/^sea_level_of //p' ${_cc_dir}/sea_level_reference.dat | head -1)
+                                [ -n "${_cc_ref}" ] || _cc_ref=$(sed -n 's/^input //p' ${_cc_dir}/sea_level_reference.dat | head -1)
+                                [ -f "${_cc_ref}" ] || _cc_miss="${_cc_miss}\n      ${_cc_ref:-?}  (PISM input of the coupling start, named in sea_level_reference.dat)"
+                        fi
+                fi
+        done
+        case "x${SEA_LEVEL_COUPLING:-none}:${SEA_LEVEL_SELEN_STATE:-anomaly}" in
+                xselen:pism)    [ -f ${COUPLE_DIR}/sealevel/selen_state.nc ] || _cc_miss="${_cc_miss}\n      ${COUPLE_DIR}/sealevel/selen_state.nc  (SELEN's load history)" ;;
+                xselen:*)       [ -f ${COUPLE_DIR}/sealevel/selen_load.nc ] || _cc_miss="${_cc_miss}\n      ${COUPLE_DIR}/sealevel/selen_load.nc  (SELEN's load history)" ;;
+        esac
+        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ]; then
+                _cc_f=${COUPLE_DIR}/echam6_new_orography_before_calnoro_high_res.nc
+                [ -f ${_cc_f} ] || _cc_miss="${_cc_miss}\n      ${_cc_f}  (the accumulated orography)"
+        fi
+        if [ "$ISM_TO_ECHAM_update_orography" -eq 1 ] || [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                _cc_f=${RESTART_DIR_echam}/restart_${EXP_ID}_echam.nc
+                [ -f ${_cc_f} ] || _cc_miss="${_cc_miss}\n      ${_cc_f}"
+        fi
+        if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
+                for _cc_f in ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc; do
+                        [ -f ${_cc_f} ] || _cc_miss="${_cc_miss}\n      ${_cc_f}"
+                done
+        fi
+        if [ "x${river_routing:-none}" != "xnone" ]; then
+                [ -s ${COUPLE_DIR}/${HD_UPDATE_DIR_NAME:-hd}/last_update ] \
+                        || _cc_miss="${_cc_miss}\n      ${COUPLE_DIR}/${HD_UPDATE_DIR_NAME:-hd}/last_update  (the river routes in use)"
+                [ -n "$(hd_update_restart_file)" ] \
+                        || _cc_miss="${_cc_miss}\n      ${RESTART_DIR_hdmodel}/restart_${EXP_ID}_<date>_hdrestart.nc  (before ${CHUNK_START_DATE_echam})"
+        fi
+        if [ -n "${_cc_miss}" ]; then
+                echo ""
+                echo " !!! general.iterative_coupling_continues is set, but this experiment lacks"
+                echo " !!! what the experiment it continues left behind:"
+                printf '%b\n' "${_cc_miss#\\n}"
+                echo " !!! Copy that experiment's couple directory and stage its last restarts under"
+                echo " !!! this experiment's name (couplings/utils/continue_experiment.sh, RUNNING.md 6b)."
+                echo " !!! If this experiment is meant to start the coupling afresh, remove"
+                echo " !!! general.iterative_coupling_continues."
+                echo " S T O P  81"
+                exit 81
+        fi
+        echo "                -   copied coupling state complete"
 }
 
 ## @fn ice2echam_link_unchanged_jsbach_restarts()

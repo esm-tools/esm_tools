@@ -129,6 +129,7 @@ def _initialize_calendar(config):
     config = set_most_dates(config)
     if not "iterative_coupling" in config["general"]:
         config["general"]["chunk_number"] = 1
+        config["general"]["first_coupling_chunk"] = True
 
         if config["general"]["run_number"] == 1:
             config["general"]["first_run_in_chunk"] = True

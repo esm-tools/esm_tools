@@ -24,6 +24,7 @@ def setup_correct_chunk_config(config):
         chunk_config
     )  # make sure file exists and points to NEXT run
     chunk_config = _read_chunk_date_file_if_exists(chunk_config)
+    chunk_config = set_first_coupling_chunk(chunk_config)
 
     #   if _called_from_tidy_job(chunk_config):
     #        chunk_config = _update_chunk_date_file(chunk_config)
@@ -32,6 +33,28 @@ def setup_correct_chunk_config(config):
     # chunk_config = set_runs_per_chunk(chunk_config)
     config = _store_original_config(chunk_config)
 
+    return config
+
+
+def set_first_coupling_chunk(config):
+    """Set ``general.first_coupling_chunk``: does this chunk start the coupling?
+
+    Chunk 1 of an experiment normally does: its couple-in subjobs are skipped
+    (``skip_chunk_number: 1``), prepcompute does not wait for coupling files,
+    and the component configs leave the coupling products out. An experiment
+    that continues another one (``general.iterative_coupling_continues: true``,
+    started from the other one's restarts and a copy of its couple directory,
+    couplings/RUNNING.md) has no such start: its chunk 1 couples like any
+    later chunk. Called again after the model runscript is merged, so the key
+    may be set in either runscript.
+    """
+    general = config["general"]
+    continues = general.get("iterative_coupling_continues", False)
+    if isinstance(continues, str):
+        continues = continues.strip().lower() in ("true", "yes", "1")
+    general["first_coupling_chunk"] = (
+        int(general.get("chunk_number", 1)) == 1 and not bool(continues)
+    )
     return config
 
 

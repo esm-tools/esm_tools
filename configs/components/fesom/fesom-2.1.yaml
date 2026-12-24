@@ -421,8 +421,8 @@ fesom:
     use_landice_water: False
     choose_general.iterative_coupling:
             true:
-                    choose_general.chunk_number:
-                            1:
+                    choose_general.first_coupling_chunk:
+                            True:
                                     use_landice_water: False
                             "*":
                                     use_landice_water: True

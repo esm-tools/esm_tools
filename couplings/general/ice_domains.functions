@@ -548,6 +548,9 @@ ice_domain_check_fresh() {
                 return 0
         fi
         for _icf_d in $(ice_domain_list); do
+                # Chunk 1 of a continuation: a record left from the experiment it
+                # continues counts that experiment's runs, not this one's.
+                [ "x${ICE_COUPLING_CONTINUES:-0}" == "x1" ] && break
                 _icf_dir=$(ice_domain_couple_dir "${_icf_d}")
                 [ -f ${_icf_dir}/ice_file_for_atmosphere.nc ] || continue
                 _icf_stamp=$(ncdump -h ${_icf_dir}/ice_file_for_atmosphere.nc 2>/dev/null \

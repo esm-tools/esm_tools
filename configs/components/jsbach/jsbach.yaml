@@ -240,8 +240,8 @@ jsbach:
                             True:
                                     add_input_sources:
                                             "jsbach_ismc": "${general.experiment_couple_dir}/latest_jsbach_init_file.nc"
-                                    choose_general.chunk_number:
-                                            1:
+                                    choose_general.first_coupling_chunk:
+                                            True:
                                                     from_chunk_number_choose: <NOT_SPECIFIED>
                                             "*":
                                                     jsbach_init_source: jsbach_ismc

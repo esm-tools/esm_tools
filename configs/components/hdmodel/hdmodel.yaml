@@ -92,8 +92,8 @@ hdmodel:
             "*":
                     choose_general.iterative_coupling:
                             True:
-                                    choose_general.chunk_number:
-                                            1:
+                                    choose_general.first_coupling_chunk:
+                                            True:
                                                     river_routing_active: false
                                             "*":
                                                     river_routing_active: true

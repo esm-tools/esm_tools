@@ -826,3 +826,98 @@ Not in the yaml — export them in the environment if you need them:
   `xbounds`/`ybounds` for that domain if the discharge has to conserve mass.
 * Syntax check of the shell layer:
   `bash -n general/*.functions echam/*.functions fesom/*.functions pism/*.functions vilma/*.functions`
+
+### 6b. Continuing in a new experiment (`iterative_coupling_continues`)
+
+An experiment cannot change its PISM chunk length, so a change of
+acceleration (e.g. 1:20 → 1:5) means a new experiment that starts where the
+old one stopped. Normally chunk 1 of an experiment is the start of the
+coupling:
+
+- the couple-in subjobs are skipped (`skip_chunk_number: 1`);
+- `prepcompute` does not wait for `files_to_wait_for`;
+- ECHAM runs without `lgfw` and `lupdate_orography`;
+- JSBACH starts from the scenario file, not `latest_jsbach_init_file.nc`;
+- HD keeps its own `hdpara.nc`;
+- FESOM has no ice-sheet water (`use_landice_water`) and reads `ini_disch_file`.
+
+The new experiment would lose one coupling. With
+
+```yaml
+general:                          # coupling runscript (awiesm_pism.yaml)
+    iterative_coupling_continues: true
+```
+
+its chunk 1 couples like any later chunk: all of the above take the "later
+chunk" branch (ESM-Tools sets `general.first_coupling_chunk: false`, which the
+component configs, `workflow.skip_cluster`, `prepcompute` and `env_awiesm.py`
+read). Leave the runscripts' `skip_chunk_number: 1` as it is. Leave
+`files_to_wait_for` as it is too: chunk 1 now waits for those files.
+
+Recipe:
+
+1. Let the old experiment end after a PISM chunk, so its last PISM output
+   (`<domain>/ice_file_for_atmosphere.nc`, `latest_*` forcing) is in its
+   couple directory and no AWI-ESM chunk has used it yet.
+2. Run the new experiment's check mode once (`esm_runscripts … -c`). This
+   creates its directory. Use the old experiment's runscripts, with the
+   changes below.
+3. Stage the coupling state:
+
+   ```
+   couplings/utils/continue_experiment.sh <old experiment dir> <new experiment dir>
+   ```
+
+   It copies the old `couple/` into the new one, except
+   `<domain>/ice_file_for_atmosphere.used` and
+   `sealevel/{sea_level_report,selen_report}.txt` (they count the old
+   experiment's chunks). It also copies the last ECHAM, JSBACH and HD
+   restarts into the new `restart/<component>/`, renamed to the new expid. They
+   are copies because `ice2echam` edits them in place in chunk 1. It changes
+   nothing in the old experiment and refuses to write over a non-empty
+   new `couple/`. At the end it prints the runscript keys.
+4. Runscript changes for the new experiment:
+   - `general.iterative_coupling_continues: true`.
+   - `echam`: `lresume: true`, `ini_parent_exp_id: <new expid>`,
+     `ini_parent_date: <date of the last restart>`,
+     `ini_parent_dir: <new experiment>/restart/echam/`. JSBACH and HD follow
+     ECHAM (`<ini_parent_dir>/../jsbach`, `../hdmodel`, own expid), so they
+     need no keys; remove `ini_parent_*` overrides for them.
+   - `fesom`, `oasis3mct`: `lresume: true`, parent = the old experiment
+     (`ini_parent_dir: <old>/restart/<component>/`). The coupling does not edit
+     these restarts.
+   - Each PISM domain: start from the old experiment's last PISM restart.
+     PISM time runs on.
+   - AWI-ESM dates run on (the year after the last restart). The new PISM
+     chunk length goes into `pism_*.yaml` and the coupling runscript as usual.
+5. Keep the old experiment's PISM input of the coupling start on disk.
+   `sea_level_reference.dat` names it (`sea_level_of`). Every coupling
+   takes V_af at that file's sea level.
+6. With `sea_level_coupling: selen`: a SELEN step runs only when a coupling
+   ends exactly on a multiple of `sea_level_selen_interval` years after the
+   coupling start (PISM time); a step that is missed stops the next one with
+   exit 6. So start each new experiment at a multiple of the interval after
+   the coupling start (with a 100-year interval: 2000, 6000, … PISM years). In
+   general, the elapsed time at the split must be a multiple of the new PISM
+   chunk length, and the interval a multiple of every chunk length used.
+
+What `ice2echam` checks in the new chunk 1 (exit 81 names everything missing):
+
+- each domain's `ice_file_for_atmosphere.nc`;
+- with sea level coupling: `sea_level_reference.dat`, `sea_level_history.dat`
+  and the file named by `sea_level_of`;
+- `sealevel/selen_state.nc` (`sea_level_selen_state: pism`) or `selen_load.nc`;
+- with the orography update: `echam6_new_orography_before_calnoro_high_res.nc`;
+- the undated ECHAM restart link (and the JSBACH/veg links with the glacier
+  mask update);
+- with `river_routing`: `hd/last_update` and an HD restart before the chunk.
+
+Without them the coupling would not fail but quietly start over: orography
+from PI T511, sea level from 0, rivers from the start routes. The stamp record
+`ice_file_for_atmosphere.used` is not compared in this chunk (it counts the
+old experiment's runs) and is written anew.
+
+The sea level carries on: the history, the reference and the SELEN load
+history are the old experiment's, `elapsed` is PISM time since the reference,
+and the reference is not rewritten (its `coupling_chunk` dates are not the new
+experiment's).

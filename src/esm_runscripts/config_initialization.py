@@ -57,6 +57,8 @@ def init_iterative_coupling(command_line_config, user_config):
 
         model_config = get_user_config_from_command_line(new_command_line_config)
         user_config = esm_parser.new_deep_update(user_config, model_config)
+        # the model runscript may set general.iterative_coupling_continues
+        user_config = chunky_parts.set_first_coupling_chunk(user_config)
 
         # Set the ``iterative_coupled_model`` string, to add the model name to the
         # run_ folder, finished_config.yaml, etc., to avoid overwritting with the

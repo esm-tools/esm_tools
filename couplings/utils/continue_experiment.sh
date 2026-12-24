@@ -1,0 +1,126 @@
+#!/bin/bash
+# continue_experiment.sh -- stage a new experiment that continues an
+# iteratively coupled one (general.iterative_coupling_continues, RUNNING.md 6b)
+#
+#   continue_experiment.sh OLD_EXPERIMENT_DIR NEW_EXPERIMENT_DIR
+#
+# Use: an experiment cannot change its PISM chunk length (e.g. a change of
+# acceleration), so the next segment is a new experiment that starts from the
+# old one's restarts. Run this after the old experiment has ended after a
+# PISM chunk, and before the first submission of the new one (after its
+# check mode, which creates NEW_EXPERIMENT_DIR).
+#
+# What it does (nothing in the old experiment is changed or removed):
+#   1. copies OLD/couple into NEW/couple: the coupling state (accumulated
+#      orography, river routes, sea-level history and reference, SELEN load
+#      history, each ice domain's last output). Not copied:
+#        <domain>/ice_file_for_atmosphere.used  (stamp record of the old run)
+#        sealevel/sea_level_report.txt, sealevel/selen_report.txt
+#                                               (keyed by the old chunk numbers)
+#   2. copies the old experiment's last ECHAM, JSBACH (jsbach, veg, yasso,
+#      surf) and HD restarts into NEW/restart/<component>/, renamed to the new
+#      expid, with the undated links ice2echam edits through. Copies, not
+#      links: ice2echam edits these in place in the new experiment's chunk 1.
+#   3. prints the runscript keys to set.
+# It stops without changing anything if NEW/couple already holds files or a
+# staged restart exists.
+
+set -eu
+
+if [ $# -ne 2 ]; then
+        sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+        exit 1
+fi
+OLD=$(cd "$1" && pwd -P)
+NEW=$(cd "$2" && pwd -P)
+OLD_ID=$(basename "${OLD}")
+NEW_ID=$(basename "${NEW}")
+[ "${OLD}" != "${NEW}" ] || { echo "old and new experiment are the same: ${OLD}"; exit 1; }
+
+# the date of the old experiment's last ECHAM restart
+LINK=${OLD}/restart/echam/restart_${OLD_ID}_echam.nc
+if [ ! -e "${LINK}" ]; then
+        echo "no ${LINK}: has the old experiment written an ECHAM restart?"
+        exit 1
+fi
+DATE=$(basename "$(readlink -f "${LINK}")" | sed -n "s/^restart_${OLD_ID}_echam_\([0-9]*\)\.nc$/\1/p")
+[ -n "${DATE}" ] || { echo "cannot read the date from $(readlink -f "${LINK}")"; exit 1; }
+echo "old experiment ${OLD_ID}, last ECHAM restart ${DATE}; new experiment ${NEW_ID}"
+
+# refuse to mix with an existing state
+if [ -d "${NEW}/couple" ] && [ -n "$(ls -A "${NEW}/couple" 2>/dev/null)" ]; then
+        echo "${NEW}/couple already holds files; not copying over them"
+        exit 1
+fi
+for _c in echam jsbach hdmodel; do
+        if ls "${NEW}/restart/${_c}"/restart_${NEW_ID}_* >/dev/null 2>&1; then
+                echo "${NEW}/restart/${_c} already holds restart_${NEW_ID}_* files; not staging over them"
+                exit 1
+        fi
+done
+
+# 1. couple directory
+mkdir -p "${NEW}/couple"
+rsync -a \
+        --exclude='ice_file_for_atmosphere.used' \
+        --exclude='sealevel/sea_level_report.txt' \
+        --exclude='sealevel/selen_report.txt' \
+        "${OLD}/couple/" "${NEW}/couple/"
+echo "copied ${OLD}/couple -> ${NEW}/couple ($(du -sh "${NEW}/couple" | cut -f1))"
+
+# 2. restarts, renamed to the new expid
+for _c in echam jsbach hdmodel; do
+        _src=${OLD}/restart/${_c}
+        [ -d "${_src}" ] || continue
+        mkdir -p "${NEW}/restart/${_c}"
+        _n=0
+        for _f in "${_src}"/restart_${OLD_ID}_*${DATE}*.nc; do
+                [ -f "${_f}" ] || continue
+                case "${_f}" in *_pre_ice2echam*) continue ;; esac
+                _b=$(basename "${_f}")
+                cp -p "$(readlink -f "${_f}")" "${NEW}/restart/${_c}/restart_${NEW_ID}_${_b#restart_${OLD_ID}_}"
+                _n=$((_n + 1))
+        done
+        echo "staged ${_n} ${_c} restart file(s) of ${DATE} in ${NEW}/restart/${_c}"
+done
+# the undated links ice2echam goes through
+_e=${NEW}/restart/echam/restart_${NEW_ID}_echam_${DATE}.nc
+[ -f "${_e}" ] && ln -s "${_e}" "${NEW}/restart/echam/restart_${NEW_ID}_echam.nc"
+for _s in jsbach veg yasso; do
+        _j=${NEW}/restart/jsbach/restart_${NEW_ID}_${DATE}_${_s}.nc
+        [ -f "${_j}" ] && ln -s "${_j}" "${NEW}/restart/jsbach/restart_${NEW_ID}_${_s}.nc"
+done
+
+# checks of what the copied state refers to
+for _r in "${NEW}"/couple/*/sea_level_reference.dat; do
+        [ -f "${_r}" ] || continue
+        _in=$(sed -n 's/^sea_level_of //p' "${_r}" | head -1)
+        [ -n "${_in}" ] || _in=$(sed -n 's/^input //p' "${_r}" | head -1)
+        if [ -f "${_in}" ]; then
+                echo "sea-level reference input still there: ${_in}"
+        else
+                echo "WARNING: the sea-level reference input named in ${_r} is missing: ${_in}"
+                echo "         (keep the first experiment's PISM input; the coupling stops with exit 81 without it)"
+        fi
+done
+
+cat <<EOF
+
+Set in the new experiment's runscripts (RUNNING.md 6b):
+
+general:
+    iterative_coupling_continues: true
+echam:
+    lresume: true
+    ini_parent_exp_id: "${NEW_ID}"
+    ini_parent_date: "${DATE}"
+    ini_parent_dir: "${NEW}/restart/echam/"
+# jsbach, hdmodel: nothing to set. They resume with echam and read
+#     <echam ini_parent_dir>/../{jsbach,hdmodel}/ under this experiment's expid,
+#     i.e. the files staged above. Remove ini_parent_* overrides for them.
+fesom, oasis3mct: lresume true, ini_parent_exp_id "${OLD_ID}", ini_parent_date "${DATE}",
+    ini_parent_dir "${OLD}/restart/<component>/" (not edited by the coupling)
+pism_<domain>: start from the old experiment's last PISM restart; PISM time runs on.
+
+Keep the AWI-ESM dates running on (the next year after ${DATE}).
+EOF

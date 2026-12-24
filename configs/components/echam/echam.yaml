@@ -176,8 +176,8 @@ echam:
                             "gfw_atmo": "${general.experiment_couple_dir}/latest_gfw_atmo.nc"
                             "target_oro": "${general.experiment_couple_dir}/latest_target_orography.nc"
                     lgfw: True
-                    choose_general.chunk_number:
-                            1:
+                    choose_general.first_coupling_chunk:
+                            True:
                                     lgfw: False
                                     lupdate_orography: False
                             "*":

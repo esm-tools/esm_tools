@@ -31,7 +31,14 @@ def skip_cluster(cluster, config):
     if clusterconf.get("skip_chunk_number", -999) == config["general"].get(
         "chunk_number", -998
     ):
-        return True
+        # skip_chunk_number: 1 skips a subjob at the start of the coupling. Chunk 1
+        # of a continuation experiment is no such start
+        # (general.iterative_coupling_continues, chunky_parts.set_first_coupling_chunk).
+        if not (
+            clusterconf.get("skip_chunk_number") == 1
+            and not config["general"].get("first_coupling_chunk", True)
+        ):
+            return True
     if clusterconf.get("skip_run_number", -999) == config["general"].get(
         "run_number", -998
     ):

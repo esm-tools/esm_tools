@@ -1498,6 +1498,15 @@ update_orography_generate_target_orography_file() {
 ##                                 domain, land in unit.24
 ## OROMEA is a land-fraction mean on a coarse grid, so a residual of tens of
 ## metres is normal, more at steep margins.
+##
+## With oro_lo_res_source=high_res (default) OROMEA = REF_lo +
+## remapcon(HIGH - REF_hi) (update_orography_lo_res_from_high_res). It then
+## carries the difference of the present-day reference pair,
+## PAIR = REF_lo - remapcon(REF_hi), which does not change in time and is not a
+## coupling offset (T63 unit.24 vs T511: mean |PAIR| 64 m, up to 600 m on
+## Greenland's margins, smallLIS_core2_splittest1_136ka 2026-12-25). The check
+## then compares OROMEA - PAIR = remapcon(HIGH) with the surface, and reports
+## mean |PAIR| on the same cells for information.
 ## Writes ${COUPLE_DIR}/oro_ice_check_<domain>.txt.
 update_orography_check_against_ice() {
         typeset _oc_mode=${oro_ice_check:-warn}
@@ -1510,6 +1519,23 @@ update_orography_check_against_ice() {
         if [ ! -s ${OROCHECK_TARGET} ]; then
                 echo "                -   no ${OROCHECK_TARGET}: skipped"
                 return 0
+        fi
+        # the reference pair's difference (see above); empty: compare OROMEA itself
+        OROCHECK_PAIR=""
+        if [ "x${oro_lo_res_source:-high_res}" = "xhigh_res" ] && [ -f "${oro_lo_ref}" ] && [ -f "${hi_res_init_oro}" ]; then
+                OROCHECK_PAIR=${COUPLE_DIR}/oro_ice_check_reference_pair.nc
+                cdo -s griddes -selname,OROMEA ${oro_lo_ref} > oc_grid.txt 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+                cdo -s -setname,pair -sub -selname,OROMEA ${oro_lo_ref} \
+                        -setgrid,oc_grid.txt -remapcon,oc_grid.txt -setgrid,T511grid -selname,OROMEA ${hi_res_init_oro} \
+                        ${OROCHECK_PAIR} 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+                rm -f oc_grid.txt
+                if [ -s ${OROCHECK_PAIR} ]; then
+                        echo "                -   comparing OROMEA - (REF_lo - remapcon(REF_hi)), i.e. the area mean of the"
+                        echo "                    high-resolution orography, with the surface (oro_lo_res_source=high_res)"
+                else
+                        echo "                -   could not build the reference pair's difference: comparing OROMEA itself"
+                        OROCHECK_PAIR=""
+                fi
         fi
         if ice_domain_foreach update_orography_check_against_ice_domain; then
                 echo "                -   OROMEA follows the ice sheet surface within the tolerances"
@@ -1532,7 +1558,8 @@ update_orography_check_against_ice() {
 update_orography_check_against_ice_domain() {
         ice_domain_require_selected update_orography_check_against_ice_domain
         typeset _od_s=${ICE_COUPLE_DIR}/ice_surface.nc _od_d=${ICE_COUPLE_DIR}/oro_check
-        typeset _od_n_s _od_n_f _od_method _od_out _od_n _od_mean _od_amean _od_p95 _od_rc=0
+        typeset _od_n_s _od_n_f _od_method _od_out _od_n _od_mean _od_amean _od_p95 _od_pair="" _od_rc=0
+        typeset _od_what="OROMEA-surface"
         typeset _od_tm=${oro_ice_check_mean_tolerance:-50} _od_tp=${oro_ice_check_p95_tolerance:-200}
         typeset _od_thk=${oro_ice_check_min_thk:-500}
         if [ ! -s ${_od_s} ]; then
@@ -1585,6 +1612,17 @@ update_orography_check_against_ice_domain() {
                 -sub -selname,OROMEA -setmisstoc,0 ${OROCHECK_TARGET} \
                      -selname,surface -setmisstoc,0 ${_od_d}/surface.nc \
                 ${_od_d}/diff.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+        # minus the reference pair's difference (update_orography_check_against_ice)
+        if [ -n "${OROCHECK_PAIR}" ] && [ -s ${_od_d}/diff.nc ]; then
+                cdo -s -setname,diff -sub ${_od_d}/diff.nc -setname,diff -selname,pair ${OROCHECK_PAIR} \
+                        ${_od_d}/diff_pair.nc 2>>${COUPLE_DIR}/cdo_stderr_ice2echam
+                _od_pair=$(cdo -s -outputf,%.1f -fldmean -abs -ifthen -setmisstoc,0 ${_od_out} \
+                        -selname,pair ${OROCHECK_PAIR} 2>/dev/null | head -1)
+                if [ -s ${_od_d}/diff_pair.nc ] && [ -n "${_od_pair}" ]; then
+                        mv ${_od_d}/diff_pair.nc ${_od_d}/diff.nc
+                        _od_what="OROMEA-pair-surface"
+                fi
+        fi
         if [ ! -s ${_od_d}/diff.nc ]; then
                 echo "                -   ${ICE_DOMAIN}: could not compute OROMEA - surface (see cdo_stderr_ice2echam), skipped"
                 return 0
@@ -1599,12 +1637,16 @@ update_orography_check_against_ice_domain() {
         _od_p95=$(cdo -s -outputf,%.1f -fldpctl,95 -abs ${_od_d}/diff.nc 2>/dev/null | head -1)
         {
                 echo "chunk ${CHUNK_START_DATE_echam} domain ${ICE_DOMAIN} cells ${_od_n}"
-                echo "mean(OROMEA-surface) ${_od_mean} m"
-                echo "mean|OROMEA-surface| ${_od_amean} m (tolerance ${_od_tm})"
-                echo "p95|OROMEA-surface| ${_od_p95} m (tolerance ${_od_tp})"
+                echo "mean(${_od_what}) ${_od_mean} m"
+                echo "mean|${_od_what}| ${_od_amean} m (tolerance ${_od_tm})"
+                echo "p95|${_od_what}| ${_od_p95} m (tolerance ${_od_tp})"
+                [ "x${_od_what}" = "xOROMEA-pair-surface" ] && echo "mean|pair| ${_od_pair} m (REF_lo - remapcon(REF_hi), constant, not checked)"
         } > ${COUPLE_DIR}/oro_ice_check_${ICE_DOMAIN}.txt
-        echo "                -   ${ICE_DOMAIN}: ${_od_n} cells with > ${_od_thk} m ice: OROMEA - surface mean ${_od_mean} m,"
+        echo "                -   ${ICE_DOMAIN}: ${_od_n} cells with > ${_od_thk} m ice: ${_od_what} mean ${_od_mean} m,"
         echo "                -     mean |.| ${_od_amean} m (tolerance ${_od_tm}), 95th percentile |.| ${_od_p95} m (tolerance ${_od_tp})"
+        if [ "x${_od_what}" = "xOROMEA-pair-surface" ]; then
+                echo "                -     (reference pair REF_lo - remapcon(REF_hi) on these cells: mean |.| ${_od_pair} m, constant, not checked)"
+        fi
         if awk -v a="${_od_amean}" -v p="${_od_p95}" -v ta="${_od_tm}" -v tp="${_od_tp}" \
                 'BEGIN { exit !(a == "" || p == "" || a + 0 > ta + 0 || p + 0 > tp + 0) }'; then
                 echo "                !   ${ICE_DOMAIN}: above the tolerance. An offset that was there at the start of"

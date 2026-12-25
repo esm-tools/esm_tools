@@ -19,7 +19,17 @@ general:
     base_dir: "/work/ba1066/${user}/runtime/awiesm3-v3.5.2-cc/"
     nday: 0
     nmonth: 0
-    nyear: 5
+    nyear: 10
+    # the first three legs (1850-1864) ran 5 years each; 1865-1874 is 10, 1875-1879 is 5
+    choose_general.run_number:
+        1:
+            nyear: 5
+        2:
+            nyear: 5
+        3:
+            nyear: 5
+        5:
+            nyear: 5
     use_venv: true
     pool: "/work/ab0246/a270092/input"
     branch_parent_dir: "/work/ba1066/a270061/runtime/awiesm3-v3.5.2-cc/AWI-ESM3-CC-LR-CMIP7-piControl"

@@ -19,13 +19,15 @@ general:
     base_dir: "/work/ba1066/${user}/runtime/awiesm3-v3.5.2-cc/"
     nday: 0
     nmonth: 0
-    nyear: 5
-    # the first two legs are one year each, then five years to the end of 2021
+    nyear: 10
+    # 1975 and 1976 are one year each, 1977-1981 is five years, then ten years to the end of 2021
     choose_general.run_number:
         1:
             nyear: 1
         2:
             nyear: 1
+        3:
+            nyear: 5
     use_venv: true
     pool: "/work/ab0246/a270092/input"
     branch_parent_dir: "/work/bb1469/a270092/runtime/awiesm3-v3.5.2-cc/AWI-ESM3-CC-LR-CMIP7-historical"

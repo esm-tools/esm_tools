@@ -377,8 +377,12 @@ ice2echam_stage_continuation_inputs() {
                         echo "                -   $(basename ${_ci_dst}): already there"
                 elif [ -f "${_ci_src}" ]; then
                         mkdir -p "$(dirname ${_ci_dst})"
-                        cp -L "${_ci_src}" "${_ci_dst}.tmp$$" && mv "${_ci_dst}.tmp$$" "${_ci_dst}" \
-                                && echo "                -   $(basename ${_ci_dst}) <- ${_ci_src}"
+                        if cp -L "${_ci_src}" "${_ci_dst}.tmp$$" && mv "${_ci_dst}.tmp$$" "${_ci_dst}"; then
+                                echo "                -   $(basename ${_ci_dst}) <- ${_ci_src}"
+                        else
+                                rm -f "${_ci_dst}.tmp$$"
+                                echo "                !   could not copy ${_ci_src} to ${_ci_dst}"
+                        fi
                 fi
         done
         return 0
@@ -441,7 +445,7 @@ ice2echam_check_continuation() {
                 while [ ${_cc_i} -le ${_cc_n} ]; do
                         _cc_f=$(echo "${CONTINUATION_INPUT_TARGETS}" | cut -d, -f${_cc_i})
                         _cc_src=$(echo "${CONTINUATION_INPUT_SOURCES}" | cut -d, -f${_cc_i})
-                        [ -f "${_cc_f}" ] || _cc_miss="${_cc_miss}\n      ${_cc_f}  (model input; source >${_cc_src}< not found)"
+                        [ -f "${_cc_f}" ] || _cc_miss="${_cc_miss}\n      ${_cc_f}  (model input, not staged from >${_cc_src}<: missing or not copied, see above)"
                         _cc_i=$((_cc_i + 1))
                 done
         fi

@@ -238,8 +238,9 @@ class Date(object):
         formatters.
 
     calendar : ~`pyesm.core.time_control.esm_calendar.Calendar`, optional
-        The type of calendar to use. Defaults to a greogrian proleptic calendar
-        if nothing is specified.
+        The type of calendar to use. If nothing is specified, the calendar of
+        ``indate`` is used when it is a ``Date``, and a gregorian proleptic calendar
+        otherwise.
 
     Attributes
     ----------
@@ -262,18 +263,18 @@ class Date(object):
     -------
     """
 
-    def __init__(self, indate, calendar=Calendar()):
+    def __init__(self, indate, calendar=None):
         if isinstance(indate, str):
-            self._init_from_str(indate, calendar=Calendar())
+            self._init_from_str(indate, calendar=calendar or Calendar())
         elif isinstance(indate, Date):
-            self._init_from_date(indate, calendar=Calendar())
+            self._init_from_date(indate, calendar=calendar or indate._calendar)
         else:
             raise TypeError(
                 f"{type(indate)} is not a valid type to initialize a Date object "
                 "(valid types: str, Date)"
             )
 
-    def _init_from_str(self, indate, calendar=Calendar()):
+    def _init_from_str(self, indate, calendar):
         printhours = True
         printminutes = True
         printseconds = True
@@ -334,22 +335,11 @@ class Date(object):
         self.year, self.month, self.day, self.hour, self.minute, self.second = map(
             int, ndate
         )
-        (
-            self.syear,
-            self.smonth,
-            self.sday,
-            self.shour,
-            self.sminute,
-            self.ssecond,
-        ) = map(str, ndate)
-
-        self._calendar = calendar
-        self.doy = self.day_of_year()
-        self.sdoy = str(self.day_of_year())
+        self._set_calendar_and_strings(calendar)
 
         self._date_format = Dateformat(form, printhours, printminutes, printseconds)
 
-    def _init_from_date(self, indate, calendar=Calendar()):
+    def _init_from_date(self, indate, calendar):
         self.year, self.month, self.day, self.hour, self.minute, self.second = (
             indate.year,
             indate.month,
@@ -358,6 +348,31 @@ class Date(object):
             indate.minute,
             indate.second,
         )
+        self._set_calendar_and_strings(calendar)
+
+        self._date_format = copy.copy(indate._date_format)
+
+    def _set_calendar_and_strings(self, calendar):
+        """
+        Set the calendar and the attributes derived from the date and the calendar.
+
+        Parameters
+        ----------
+        calendar : ~`pyesm.core.time_control.esm_calendar.Calendar`
+            The type of calendar to use.
+        """
+        (
+            self.syear,
+            self.smonth,
+            self.sday,
+            self.shour,
+            self.sminute,
+            self.ssecond,
+        ) = map(str, self[:])
+
+        self._calendar = calendar
+        self.doy = self.day_of_year()
+        self.sdoy = str(self.doy)
 
     @property
     def sdoy(self):
@@ -419,7 +434,7 @@ class Date(object):
         return self.format(form)
 
     @classmethod
-    def from_list(cls, _list):
+    def from_list(cls, _list, calendar=None):
         """
         Creates a new Date from a list
 
@@ -427,6 +442,8 @@ class Date(object):
         ----------
         _list : list of ints
             A list of [year, month, day, hour, minute, second]
+        calendar : ~`pyesm.core.time_control.esm_calendar.Calendar`, optional
+            The type of calendar to use. Defaults to a gregorian proleptic calendar.
 
         Returns
         -------
@@ -459,7 +476,7 @@ class Date(object):
             + _list[5]
         )
 
-        return cls(indate)
+        return cls(indate, calendar)
 
     fromlist = from_list
 
@@ -909,7 +926,7 @@ class Date(object):
         result = [me[i] + to_add[i] for i in range(6)]
         result = self.makesense(result)
 
-        new_date = self.from_list(result)
+        new_date = self.from_list(result, self._calendar)
         return new_date
 
     __add__ = add
@@ -933,5 +950,5 @@ class Date(object):
         result = [me[i] - to_sub[i] for i in range(6)]
         result = self.makesense(result)
 
-        new_date = self.from_list(result)
+        new_date = self.from_list(result, self._calendar)
         return new_date

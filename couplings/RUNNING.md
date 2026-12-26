@@ -950,7 +950,14 @@ What `ice2echam` checks in the new chunk 1 (exit 81 names everything missing):
   `echam6_new_orography_before_calnoro_high_res.nc`;
 - the undated ECHAM restart link (and the JSBACH/veg links with the glacier
   mask update);
-- with `river_routing`: `hd/last_update` and an HD restart before the chunk.
+- with `river_routing`: `hd/last_update` and an HD restart before the chunk;
+- the model inputs `ice2echam` reads: `input/echam/unit.24`, `unit.90`,
+  `unit.91`, `input/jsbach/jsbach.nc`, `lctlib.def`. In the new chunk 1 the
+  couple_in runs before `prepcompute` has staged them, so `ice2echam` first
+  copies each missing one from the source `prepcompute` uses next
+  (`jsbach.nc` from the copied `latest_jsbach_init_file.nc`, as a copy: the
+  coupling regenerates it). Exit 81 only if a source is missing.
+  (smallLIS_core2_splittest2_136ka stopped with exit 49, then 42, before this.)
 
 Without them the coupling would not fail but quietly start over: orography
 from PI T511, sea level from 0, rivers from the start routes. SELEN's load

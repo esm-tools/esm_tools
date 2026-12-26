@@ -66,6 +66,7 @@ ice2echam() {
         # Chunk 1 of an experiment that continues another one: the coupling
         # state copied from that experiment must be complete (exit 81).
         if [ "x${ICE_COUPLING_CONTINUES:-0}" == "x1" ]; then
+                ice2echam_stage_continuation_inputs
                 ice2echam_check_continuation
         fi
 
@@ -351,6 +352,38 @@ ice2echam_mark_restarts() {
         done
 }
 
+## @fn ice2echam_stage_continuation_inputs()
+## Chunk 1 of an experiment that continues another one. Its couple_in runs
+## before prepcompute has staged the model inputs, and ice2echam reads some
+## of them from the experiment's input directories: unit.24, unit.90,
+## unit.91 (INIT_DIR_echam), jsbach.nc, lctlib.def (FORCING_DIR_jsbach).
+## Copies each one that is missing from the source prepcompute will use
+## (env_awiesm.continuation_inputs; jsbach.nc from the copied
+## latest_jsbach_init_file.nc). A copy, not a link: the coupling regenerates
+## the JSBACH init file and re-points latest_jsbach_init_file.nc, and
+## jsbach.nc must stay the file before that. prepcompute replaces the copies
+## afterwards. A missing source is reported by ice2echam_check_continuation
+## (exit 81), not here. (smallLIS_core2_splittest2_136ka: exit 49, then 42.)
+ice2echam_stage_continuation_inputs() {
+        typeset _ci_src _ci_dst _ci_i=1 _ci_n
+        [ -n "${CONTINUATION_INPUT_TARGETS}" ] || return 0
+        _ci_n=$(echo "${CONTINUATION_INPUT_TARGETS}" | awk -F, '{print NF}')
+        echo; echo "                *   continuation of another experiment: staging the model inputs ice2echam reads"
+        while [ ${_ci_i} -le ${_ci_n} ]; do
+                _ci_src=$(echo "${CONTINUATION_INPUT_SOURCES}" | cut -d, -f${_ci_i})
+                _ci_dst=$(echo "${CONTINUATION_INPUT_TARGETS}" | cut -d, -f${_ci_i})
+                _ci_i=$((_ci_i + 1))
+                if [ -e "${_ci_dst}" ]; then
+                        echo "                -   $(basename ${_ci_dst}): already there"
+                elif [ -f "${_ci_src}" ]; then
+                        mkdir -p "$(dirname ${_ci_dst})"
+                        cp -L "${_ci_src}" "${_ci_dst}.tmp$$" && mv "${_ci_dst}.tmp$$" "${_ci_dst}" \
+                                && echo "                -   $(basename ${_ci_dst}) <- ${_ci_src}"
+                fi
+        done
+        return 0
+}
+
 ## @fn ice2echam_check_continuation()
 ## Chunk 1 of an experiment that continues another one
 ## (general.iterative_coupling_continues, RUNNING.md section 6b). It couples
@@ -399,6 +432,17 @@ ice2echam_check_continuation() {
         if [ "$ISM_TO_ECHAM_update_glacial_mask" -eq 1 ]; then
                 for _cc_f in ${RESTART_DIR_jsbach}/restart_${EXP_ID}_jsbach.nc ${RESTART_DIR_jsbach}/restart_${EXP_ID}_veg.nc; do
                         [ -f ${_cc_f} ] || _cc_miss="${_cc_miss}\n      ${_cc_f}"
+                done
+        fi
+        # the model inputs (ice2echam_stage_continuation_inputs)
+        if [ -n "${CONTINUATION_INPUT_TARGETS}" ]; then
+                typeset _cc_i=1 _cc_n _cc_src
+                _cc_n=$(echo "${CONTINUATION_INPUT_TARGETS}" | awk -F, '{print NF}')
+                while [ ${_cc_i} -le ${_cc_n} ]; do
+                        _cc_f=$(echo "${CONTINUATION_INPUT_TARGETS}" | cut -d, -f${_cc_i})
+                        _cc_src=$(echo "${CONTINUATION_INPUT_SOURCES}" | cut -d, -f${_cc_i})
+                        [ -f "${_cc_f}" ] || _cc_miss="${_cc_miss}\n      ${_cc_f}  (model input; source >${_cc_src}< not found)"
+                        _cc_i=$((_cc_i + 1))
                 done
         fi
         if [ "x${river_routing:-none}" != "xnone" ]; then

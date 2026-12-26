@@ -42,6 +42,63 @@ def first_coupling_chunk(config):
     return bool(general.get("first_coupling_chunk", general.get("chunk_number", 1) == 1))
 
 
+# Model inputs that ice2echam reads from the experiment's input directories
+# (unit.24: orography and its reference; unit.90/.91: CALNORO; jsbach.nc,
+# lctlib.def: glacier mask and vegetation). prepcompute stages them, which in
+# chunk 1 of a continuation comes only after the couple_in.
+CONTINUATION_INPUTS = (
+    ("echam", ("jansurf", "vltclim", "vgratclim")),
+    ("jsbach", ("jsbach", "lctlib")),
+)
+
+
+def _input_source(comp, category):
+    """Full source path of an input category, or "" if not a plain file path.
+
+    Resolved configs key input_sources by category; unresolved ones go
+    through input_files (category -> source key).
+    """
+    sources = comp.get("input_sources") or {}
+    source = sources.get(category)
+    if source is None:
+        key = (comp.get("input_files") or {}).get(category)
+        source = sources.get(key) if key is not None else None
+    return source if isinstance(source, str) else ""
+
+
+def continuation_inputs(config):
+    """Sources and targets of CONTINUATION_INPUTS, each a comma separated list.
+
+    Only in chunk 1 of an experiment that continues another one; ("", "")
+    otherwise. ice2echam_stage_continuation_inputs copies each source that
+    exists to its target if the target is missing. The source is this
+    experiment's own (the one prepcompute uses next): for jsbach.nc that is
+    the copied couple dir's latest_jsbach_init_file.nc
+    (jsbach.yaml, general.first_coupling_chunk). Comma separated because the
+    environment is written as unquoted export lines.
+    """
+    general = config["general"]
+    if general.get("chunk_number") != 1 or first_coupling_chunk(config):
+        return "", ""
+    sources, targets = [], []
+    for name, categories in CONTINUATION_INPUTS:
+        comp = config.get(name) or {}
+        input_dir = comp.get("experiment_input_dir", "")
+        if not input_dir:
+            continue
+        for category in categories:
+            # name in the work dir: input_in_work, or in the resolved config
+            # (where that is gone) the file name of input_targets
+            work_name = (comp.get("input_in_work") or {}).get(category) or (
+                comp.get("input_targets") or {}
+            ).get(category)
+            if not isinstance(work_name, str) or not work_name:
+                continue
+            sources.append(_input_source(comp, category) or "missing:" + name + "." + category)
+            targets.append(os.path.join(input_dir, os.path.basename(work_name)))
+    return ",".join(sources), ",".join(targets)
+
+
 def fesom_disch_files(config):
     """FESOM's disch_file (the iceberg plugin's input) as a comma separated list.
 
@@ -83,6 +140,10 @@ def prepare_environment(config):
             "ICE_COUPLING_CONTINUES": int(
                 config["general"]["chunk_number"] == 1 and not first_coupling_chunk(config)
             ),
+            # model inputs ice2echam needs before prepcompute stages them
+            # (ice2echam_stage_continuation_inputs); empty unless continuing
+            "CONTINUATION_INPUT_SOURCES": continuation_inputs(config)[0],
+            "CONTINUATION_INPUT_TARGETS": continuation_inputs(config)[1],
             
             # ECHAM
             "ICE_TO_ECHAM": int(config["general"]["first_run_in_chunk"]),

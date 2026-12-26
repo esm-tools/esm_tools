@@ -382,7 +382,10 @@ class PrevRunInfo(dict):
         # calculated in prepare.py, that's why we need the calculation here. It's only
         # use is to search for the config file time stamps and do some checks for the
         # PrevRunInfo.
-        current_date = Date(self._config["general"]["current_date"])
+        current_date = Date(
+            self._config["general"]["current_date"],
+            self._config["general"].get("calendar"),
+        )
         time_step = self._config[component].get("time_step", 1)
         try:
             time_step = int(time_step)

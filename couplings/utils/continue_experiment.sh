@@ -89,12 +89,21 @@ rsync -a \
         "${OLD}/couple/" "${NEW}/couple/"
 echo "copied ${OLD}/couple -> ${NEW}/couple ($(du -sh "${NEW}/couple" | cut -f1))"
 # links into the old couple dir (latest_* products) -> the same files in the copy,
-# so the new experiment does not depend on the old couple dir
+# so the new experiment does not depend on the old couple dir. The coupling
+# writes link targets with the configured base_dir, which may reach OLD
+# through a symlink (/work/ab0246/.../LIG -> /work/ba1587/.../LIG): compare
+# the target's folder resolved like OLD (pwd -P), keeping the file name, so
+# a link to a link stays one.
 _nl=0
 while IFS= read -r -d '' _l; do
         _t=$(readlink "${_l}")
-        case "${_t}" in
-                "${OLD}"/couple/*) ln -sfn "${NEW}/couple/${_t#"${OLD}"/couple/}" "${_l}"; _nl=$((_nl + 1)) ;;
+        case "${_t}" in /*) ;; *) continue ;; esac    # relative links stay valid in the copy
+        _td=$(readlink -m "$(dirname "${_t}")")
+        case "${_td}/" in
+                "${OLD}"/couple/*)
+                        _rel=${_td#"${OLD}"/couple}
+                        ln -sfn "${NEW}/couple${_rel}/$(basename "${_t}")" "${_l}"
+                        _nl=$((_nl + 1)) ;;
         esac
 done < <(find "${NEW}/couple" -type l -print0)
 echo "re-pointed ${_nl} link(s) from the old couple dir to the copy"

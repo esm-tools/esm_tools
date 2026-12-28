@@ -189,3 +189,15 @@ def test_continuation_inputs_from_input_targets():
         work = cfg[name].pop("input_in_work")
         cfg[name]["input_targets"] = {k: "/exp/run_x/work/" + v for k, v in work.items()}
     assert env.continuation_inputs(cfg) == (EXPECTED_SOURCES, EXPECTED_TARGETS)
+
+
+@pytest.mark.parametrize("chunk", [1, "1"])
+def test_continuation_inputs_with_chunk_number_as_string(chunk):
+    """chunk_number as a string must not skip the staging (back to exit 49/42)."""
+    env = _env_awiesm()
+    cfg = _inputs_config(False)
+    cfg["general"]["chunk_number"] = chunk
+    assert env.continuation_inputs(cfg) == (EXPECTED_SOURCES, EXPECTED_TARGETS)
+    assert env.chunk_number(cfg) == 1
+    del cfg["general"]["first_coupling_chunk"]
+    assert env.first_coupling_chunk(cfg) is True

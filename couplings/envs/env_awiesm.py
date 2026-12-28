@@ -36,10 +36,16 @@ def fesom_use_cavity(config):
     return int(fesom_use_cavity_setting(config) or 0)
 
 
+def chunk_number(config):
+    """general.chunk_number as int, like chunky_parts.set_first_coupling_chunk
+    (a string "1" must not skip the continuation's staging and checks)."""
+    return int(config["general"].get("chunk_number", 1))
+
+
 def first_coupling_chunk(config):
     """Does this chunk start the coupling? (chunky_parts.set_first_coupling_chunk)"""
     general = config["general"]
-    return bool(general.get("first_coupling_chunk", general.get("chunk_number", 1) == 1))
+    return bool(general.get("first_coupling_chunk", chunk_number(config) == 1))
 
 
 # Model inputs that ice2echam reads from the experiment's input directories
@@ -77,8 +83,7 @@ def continuation_inputs(config):
     (jsbach.yaml, general.first_coupling_chunk). Comma separated because the
     environment is written as unquoted export lines.
     """
-    general = config["general"]
-    if general.get("chunk_number") != 1 or first_coupling_chunk(config):
+    if chunk_number(config) != 1 or first_coupling_chunk(config):
         return "", ""
     sources, targets = [], []
     for name, categories in CONTINUATION_INPUTS:
@@ -138,7 +143,7 @@ def prepare_environment(config):
             # (general.iterative_coupling_continues); ice2echam then checks
             # that the copied coupling state is there (ice2echam_check_continuation)
             "ICE_COUPLING_CONTINUES": int(
-                config["general"]["chunk_number"] == 1 and not first_coupling_chunk(config)
+                chunk_number(config) == 1 and not first_coupling_chunk(config)
             ),
             # model inputs ice2echam needs before prepcompute stages them
             # (ice2echam_stage_continuation_inputs); empty unless continuing

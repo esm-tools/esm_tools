@@ -114,6 +114,8 @@
 
             <field_group grid_ref="reduced_ml" freq_op="{{ oifs.output_step_freq }}ts" operation="average">
                 <field field_ref="mass_fraction_cloud_ice__cli"/>
+                <!-- Falling snow: ecRad gets cloud ice plus snow, so CMIP7 wants it in cli (pycmor adds it) -->
+                <field field_ref="cswc" name="cswc" long_name="Mass Fraction of Falling Snow" unit="kg kg-1"/>
                 <field field_ref="mass_fraction_cloud_liquid__clw"/>
                 <field field_ref="t" name="ta" long_name="Air Temperature"/>
                 <field field_ref="q" name="hus" long_name="Specific Humidity"/>
@@ -473,6 +475,8 @@
                 <field field_ref="surface_snow_amount__snw"/>
                 <!-- Raw fields for pipeline: daily tclw for clwvi computation -->
                 <field field_ref="tclw" name="tclw" long_name="Total column cloud liquid water"/>
+                <!-- Falling snow for clivi and clwvi, see cswc in atmos_mon_ml -->
+                <field field_ref="tcsw" name="tcsw" long_name="Total column snow water"/>
                 <!-- Near-surface relative humidity (CMIP7 online; see send_cmip7_rh.F90) -->
                 <field field_ref="near_surface_relative_humidity_pct__hurs"/>
             </field_group>
@@ -725,6 +729,7 @@
               <field field_ref="swvl3" name="swvl3" long_name="Volumetric soil water layer 3">@this_ref</field>
               <field field_ref="swvl4" name="swvl4" long_name="Volumetric soil water layer 4">@this_ref</field>
               <field field_ref="tciw" name="tciw" long_name="Total column cloud ice water">@this_ref</field>
+              <field field_ref="tcsw" name="tcsw" long_name="Total column snow water">@this_ref</field>
               <field field_ref="tcw" name="tcw" long_name="Total column water">@this_ref</field>
               <field field_ref="stl2" name="stl2" long_name="Soil temperature level 2">@this_ref</field>
               <field field_ref="strd" name="strd" long_name="Surface thermal radiation downwards">@this_ref</field>
